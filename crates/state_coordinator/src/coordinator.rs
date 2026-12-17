@@ -58,8 +58,8 @@ pub struct StateCoordinatorHandle {
 impl StateCoordinatorHandle {
     /// Send a message to the coordinator. Awaits backpressure if the channel
     /// is full. Returns `Err` only if the coordinator has shut down.
-    pub async fn send(&self, msg: StateMsg) -> Result<(), mpsc::error::SendError<StateMsg>> {
-        self.tx.send(msg).await
+    pub async fn send(&self, msg: StateMsg) -> Result<(), Box<mpsc::error::SendError<StateMsg>>> {
+        self.tx.send(msg).await.map_err(Box::new)
     }
 
     /// Non-blocking send. Returns `Err(TrySendError::Full)` if the channel

@@ -10,6 +10,10 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 - Separate Claude and Codex tray fill bars, with an optional combined highest-utilization indicator. macOS uses compact Cla/Cdx labels and optional percentages; Windows uses A/O identities beside the bars. Quota degradation affects the relevant provider without obscuring healthy fallback data.
 
+### Changed
+
+- Building Balanze from source now requires Rust 1.100.1 or newer.
+
 ### Fixed
 
 - Tray preference changes retain provider polling schedules, retry and credential cooldowns, and incremental file parsing state instead of restarting watchers.
