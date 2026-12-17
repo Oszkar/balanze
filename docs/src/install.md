@@ -52,7 +52,7 @@ The Linux binary is statically linked against musl, so it runs on any distributi
 
 On macOS, a browser-downloaded archive is quarantined by Gatekeeper because the CLI binary is not notarized. Homebrew installs are not quarantined, which is why it is the recommended path; for a direct download, run `xattr -d com.apple.quarantine balanze-cli` once.
 
-**Building from source:** the CLI also compiles cleanly from source if you would rather not use a prebuilt binary. Requires Rust 1.89+.
+**Building from source:** the CLI also compiles cleanly from source if you would rather not use a prebuilt binary. Requires Rust 1.100.1+.
 
 ```bash
 # `--git` is required (not on crates.io). The repo root is a virtual workspace,

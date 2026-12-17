@@ -673,7 +673,7 @@ mod tests {
     fn gauge_has_correct_size_and_some_opaque_pixels() {
         let buf = render_bar(icon(10), true);
         assert_eq!(buf.len(), (SIZE * SIZE * 4) as usize);
-        let opaque = buf.chunks_exact(4).filter(|px| px[3] > 0).count();
+        let opaque = buf.as_chunks::<4>().0.iter().filter(|px| px[3] > 0).count();
         assert!(opaque > 0, "bar must have some opaque pixels");
         assert!(
             opaque < (SIZE * SIZE) as usize,

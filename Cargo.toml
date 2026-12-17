@@ -15,7 +15,7 @@ default-members = ["crates/*"]
 [workspace.package]
 version = "0.5.4"
 edition = "2024"
-rust-version = "1.89"
+rust-version = "1.100.1"
 license = "MIT"
 authors = ["Oszkar"]
 # All workspace crates are project-internal - never published to crates.io.
