@@ -10,21 +10,7 @@
     "frontendDist": "../build"
   },
   "app": {
-    "windows": [
-      {
-        "label": "main",
-        "title": "Balanze",
-        "width": 360,
-        "height": 560,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "resizable": false,
-        "visible": false,
-        "skipTaskbar": true,
-        "shadow": false
-      }
-    ],
+    "windows": [],
     "trayIcon": {
       "id": "main",
       "iconPath": "icons/32x32.png",

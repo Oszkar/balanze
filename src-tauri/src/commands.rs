@@ -44,7 +44,10 @@ where
 
 #[tauri::command]
 pub async fn get_snapshot(handle: State<'_, StateCoordinatorHandle>) -> Result<Snapshot, String> {
-    handle.query().await.map_err(|e| e.to_string())
+    crate::spike_since_open("get_snapshot_called", false);
+    let r = handle.query().await.map_err(|e| e.to_string());
+    crate::spike_since_open("get_snapshot_returned", true);
+    r
 }
 
 #[tauri::command]

@@ -10,6 +10,69 @@ mod tray_icon;
 
 use tauri_sink::TauriSink;
 
+// ---- lazy-webview spike instrumentation (throwaway branch) ----
+static SPIKE_OPEN_T0: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+
+fn spike_mark_open() {
+    if let Ok(mut t) = SPIKE_OPEN_T0.lock() {
+        *t = Some(std::time::Instant::now());
+    }
+    tracing::info!("SPIKE open_requested");
+}
+
+/// Log `label` with ms since the last open request. `consume` clears the mark.
+pub(crate) fn spike_since_open(label: &str, consume: bool) {
+    if let Ok(mut t) = SPIKE_OPEN_T0.lock()
+        && let Some(t0) = *t
+    {
+        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+        tracing::info!("SPIKE {label} ms={ms:.1}");
+        if consume {
+            *t = None;
+        }
+    }
+}
+
+/// Return the popover window, creating it on first use. Mirrors the window
+/// formerly declared in `tauri.conf.json`.
+fn ensure_main_window(app: &tauri::AppHandle) -> Option<tauri::WebviewWindow> {
+    if let Some(w) = app.get_webview_window("main") {
+        return Some(w);
+    }
+    let start = std::time::Instant::now();
+    let built =
+        tauri::WebviewWindowBuilder::new(app, "main", tauri::WebviewUrl::App("index.html".into()))
+            .title("Balanze")
+            .inner_size(360.0, 560.0)
+            .decorations(false)
+            .transparent(true)
+            .always_on_top(true)
+            .resizable(false)
+            .visible(false)
+            .skip_taskbar(true)
+            .shadow(false)
+            .on_page_load(|_w, payload| {
+                if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                    spike_since_open("page_load_finished", false);
+                }
+            })
+            .build();
+    match built {
+        Ok(w) => {
+            tracing::info!(
+                "SPIKE window_built build_ms={:.1}",
+                start.elapsed().as_secs_f64() * 1000.0
+            );
+            Some(w)
+        }
+        Err(e) => {
+            tracing::error!("popover window creation failed: {e}");
+            None
+        }
+    }
+}
+// ---- end spike instrumentation ----
+
 /// Ask the coordinator to re-emit the current snapshot via `usage_updated`.
 ///
 /// Every successful show path calls this so the popover reflects the latest
@@ -26,7 +89,8 @@ fn refresh_state_on_open(app: &tauri::AppHandle) {
 }
 
 fn position_and_show(app: &tauri::AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
+    spike_mark_open();
+    if let Some(window) = ensure_main_window(app) {
         let _ = window.show();
         let _ = window.set_focus();
         refresh_state_on_open(app);
@@ -54,7 +118,8 @@ fn show_popover_at_cursor(app: &tauri::AppHandle) {
 /// monitor under the cursor so it never lands off-screen. Anything that can
 /// fail (monitor/size lookups) degrades to the unanchored show path; no panics.
 fn show_popover_anchored(app: &tauri::AppHandle, cursor: PhysicalPosition<f64>) {
-    let Some(window) = app.get_webview_window("main") else {
+    spike_mark_open();
+    let Some(window) = ensure_main_window(app) else {
         return;
     };
 
@@ -898,6 +963,12 @@ pub fn run() {
         })
         .setup(move |app| {
             setup_tray(app)?;
+            if std::env::var_os("BALANZE_SPIKE_EAGER").is_some() {
+                tracing::info!("SPIKE mode=eager");
+                ensure_main_window(app.handle());
+            } else {
+                tracing::info!("SPIKE mode=lazy");
+            }
             boot_backend(app, &rt_handle);
             // Schedules normalization and first-run persistence after tray setup;
             // both use spawn_blocking so lock contention never stalls this setup
