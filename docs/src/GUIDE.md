@@ -12,7 +12,7 @@ New here? Start with the [Introduction](index.md) for what Balanze is and how to
 
 On the desktop app, first launch auto-opens the popover and fires a notification so the tray icon is easy to find.
 
-![Settings panel with the OpenAI key field filled and both provider toggles on](assets/guide/settings-configured.png)
+![Settings panel with tray preferences, usage sources, and a saved OpenAI key](assets/guide/settings-configured.png)
 
 *The settings panel in an unreleased build, with a key configured. The current release does not yet have tray indicator settings.*
 
@@ -65,7 +65,7 @@ A density toggle switches between the default **Details** view and a **Compact**
 
 **Unreleased:** The separate and combined indicator options below are available in builds from the current source; the latest published release, v0.5.4, uses a single tray indicator.
 
-Separate filling bars show each provider's selected quota window. Under **Settings > Tray indicators**, choose highest utilization (the default), 5-hour, or weekly for both providers. A missing selected window is unavailable rather than replaced by another window. Choose **Separate providers** (the default) or **Highest utilization** under provider display for one indicator; the combined indicator uses the higher available selected value. macOS uses Cla/Cdx with optional percentages; Windows uses A/O beside the bars, with exact percentages in tooltips. On macOS, enable **Show percentages in the menu bar** for exact numbers beside Cla/Cdx. Percentages default off. Either item opens the same popover and offers Open, Save Diagnostics..., and Quit. A disabled Codex source hides its item; missing quota is neutral, and stale quota retains its last fill with a violet warning marker. Billing and activity failures stay in the popover. Utilization colors use the shared green/yellow/orange/red thresholds at 50/75/90 percent. Hover to see which window drives the fill.
+Separate filling bars show each provider's selected quota window. Under **Settings > Tray appearance**, choose highest utilization (the default), 5-hour, or weekly for both providers. A missing selected window is unavailable rather than replaced by another window. Choose **One per provider** (the default) or **One combined icon** under Tray icons for one indicator; the combined indicator uses the higher available selected value. macOS uses Cla/Cdx with optional percentages; Windows uses A/O beside the bars, with exact percentages in tooltips. On macOS, enable **Show percentages in the menu bar** for exact numbers beside Cla/Cdx. Percentages default off. Either item opens the same popover and offers Open, Save Diagnostics..., and Quit. A disabled Codex source hides its item; missing quota is neutral, and stale quota retains its last fill with a violet warning marker. Billing and activity failures stay in the popover. Utilization colors use the shared green/yellow/orange/red thresholds at 50/75/90 percent. Hover to see which window drives the fill.
 
 On Windows, separate indicators can each be pinned from the hidden-icons area.
 
@@ -118,9 +118,9 @@ Run `balanze-cli help` (or `--help` on any subcommand) for the full reference, a
 
 The popover's gear opens settings:
 
-- **Keys** - set / replace / remove the OpenAI Admin key.
+- **OpenAI Admin API key** - expand to add, replace, or remove the OpenAI Admin key.
 - **Provider toggles** - control Anthropic OAuth, Codex reads, and OpenAI billing independently. Disabling Anthropic OAuth leaves local Claude JSONL and statusline reads available.
-- **Statusline** - wire, unwire, or restore the Claude Code statusline.
+- **Claude Code status line** - expand to enable, turn off, or restore the Claude Code statusline.
 - **Launch at login** - start the desktop app when you sign in.
 
 ## Linux
