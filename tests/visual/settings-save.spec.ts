@@ -33,14 +33,14 @@ async function configureSave(page: Page, outcome: 'reject' | 'committed-error' |
 }
 
 const checkboxNames = [
-  'Show percentages in the menu bar', 'Anthropic OAuth polling',
-  'OpenAI usage polling', 'Codex quota scanning',
+  'Show percentages in the menu bar', 'Check Claude quota online',
+  'Track OpenAI API costs', 'Read local Codex quota',
 ];
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { get: () => 'MacIntel' }));
   await page.goto('/gallery.html', { waitUntil: 'domcontentloaded' });
-  await expect(page.getByRole('combobox', { name: 'Tray provider display' })).toHaveValue('separate');
+  await expect(page.getByRole('combobox', { name: 'Tray icons' })).toHaveValue('separate');
 });
 
 for (const name of checkboxNames) {
@@ -58,7 +58,7 @@ for (const name of checkboxNames) {
 for (const outcome of ['reject', 'committed-error', 'success', 'normalized'] as const) {
   test(`tray mode reconciles ${outcome}`, async ({ page }) => {
     await configureSave(page, outcome);
-    const control = page.getByRole('combobox', { name: 'Tray provider display' });
+    const control = page.getByRole('combobox', { name: 'Tray icons' });
     await control.selectOption('combined');
     if (outcome === 'reject' || outcome === 'committed-error') {
       await expect(page.getByRole('figure', { name: 'Settings - configured', exact: true }).getByRole('status')).toContainText(outcome === 'reject' ? 'save denied' : 'live apply failed');
@@ -94,7 +94,7 @@ test('failed reconciliation preserves both errors and offers recovery', async ({
   await page.getByRole('checkbox', { name: checkboxNames[0] }).click();
   await expect(page.getByRole('figure', { name: 'Settings - configured', exact: true }).getByRole('status')).toContainText('save denied');
   await expect(page.getByRole('figure', { name: 'Settings - configured', exact: true }).getByRole('status')).toContainText('read unavailable');
-  await expect(page.getByRole('combobox', { name: 'Tray provider display' })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: 'Tray icons' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reload settings' })).toBeEnabled();
   // Restore reads without relying on the failing interceptor's private state.
   await page.evaluate(() => {
@@ -105,6 +105,25 @@ test('failed reconciliation preserves both errors and offers recovery', async ({
       : original(cmd, args);
   });
   await page.getByRole('button', { name: 'Reload settings' }).click();
-  await expect(page.getByRole('combobox', { name: 'Tray provider display' })).toHaveValue('separate');
+  await expect(page.getByRole('combobox', { name: 'Tray icons' })).toHaveValue('separate');
   await expect(page.getByRole('figure', { name: 'Settings - configured', exact: true }).getByRole('status')).toHaveCount(0);
+});
+
+test('setup rows reveal their controls and discard a closed key edit', async ({ page }) => {
+  const key = page.locator('summary').filter({ hasText: 'OpenAI Admin API key' });
+  const replace = page.getByRole('button', { name: 'Replace', exact: true });
+  await expect(replace).toBeHidden();
+  await key.click();
+  await replace.click();
+  const input = page.getByLabel('OpenAI Admin API key', { exact: true });
+  await input.fill('unsaved');
+  await key.click();
+  await key.click();
+  await replace.click();
+  await expect(input).toHaveValue('');
+
+  const enable = page.getByRole('button', { name: 'Use Balanze' });
+  await expect(enable).toBeHidden();
+  await page.locator('summary').filter({ hasText: 'Claude Code status line' }).click();
+  await expect(enable).toBeVisible();
 });

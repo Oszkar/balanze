@@ -77,8 +77,8 @@
       await setStatuslineWired(wired);
       wire = await getStatuslineStatus();
       status = wired
-        ? 'statusLine wired. Restart Claude Code to see it.'
-        : 'statusLine unwired.';
+        ? 'Status line enabled. Restart Claude Code to see it.'
+        : 'Status line turned off.';
     } catch (e) {
       // e.g. the no-clobber refusal when another command owns the stanza.
       status = `${e}`;
@@ -94,7 +94,7 @@
     try {
       await replaceStatusline();
       wire = await getStatuslineStatus();
-      status = 'statusLine replaced. Restore anytime. Restart Claude Code to see it.';
+      status = 'Status line replaced. Restore anytime. Restart Claude Code to see it.';
     } catch (e) {
       status = `${e}`;
     } finally {
@@ -108,7 +108,7 @@
     try {
       await restoreStatusline();
       wire = await getStatuslineStatus();
-      status = 'Restored your previous statusLine. Restart Claude Code to apply.';
+      status = 'Restored your previous status line. Restart Claude Code to apply.';
     } catch (e) {
       status = `${e}`;
     } finally {
@@ -272,152 +272,13 @@
 
   {#if settings}
     <div class="connector">
-      <div class="chd">
-        <span
-          class="dot"
-          style:background={settings.providers.anthropic_enabled ? 'var(--ok)' : 'var(--warn)'}
-        ></span>
-        <span class="title">Anthropic / Claude</span>
-      </div>
-
-      {#if wire}
-        <section>
-          <div class="label">Claude Code statusLine</div>
-          {#if wire.status === 'wired'}
-            <div class="hint">✓ Wired to Balanze. Restart Claude Code to apply changes.</div>
-            <div class="row">
-              <button class="save" onclick={() => setWire(false)} disabled={busy}>Unwire</button>
-            </div>
-          {:else if wire.status === 'unwired'}
-            <div class="hint">Show live 5h / 7d quota directly in Claude Code's status line.</div>
-            <div class="row">
-              <button class="save" onclick={() => setWire(true)} disabled={busy}>Wire</button>
-            </div>
-          {:else}
-            <div class="hint">Claude Code's statusLine is set to another command:</div>
-            <div class="occupied">{wire.command}</div>
-            {#if confirmingReplace}
-              <div class="hint">This overwrites it with Balanze's line. You can restore it anytime.</div>
-              <div class="row">
-                <button class="save" onclick={replace} disabled={busy}>Replace</button>
-                <button class="save" onclick={() => (confirmingReplace = false)} disabled={busy}
-                  >Cancel</button
-                >
-              </div>
-            {:else}
-              <div class="row">
-                <button class="save" onclick={() => (confirmingReplace = true)} disabled={busy}
-                  >Replace with Balanze's</button
-                >
-              </div>
-            {/if}
-          {/if}
-          {#if wire.replaced_command}
-            <div class="row">
-              <button class="save" onclick={restore} disabled={busy}
-                >Restore "{wire.replaced_command}"</button
-              >
-            </div>
-          {/if}
-        </section>
-      {/if}
-
+      <h2 class="title">Tray appearance</h2>
       <label class="toggle">
-        <input
-          type="checkbox"
-          checked={settings.providers.anthropic_enabled}
-          disabled={busy}
-          onchange={(e) => toggle('anthropic', e.currentTarget.checked)}
-        />
-        <span>Anthropic OAuth polling</span>
-      </label>
-    </div>
-
-    <div class="connector">
-      <div class="chd">
-        <span
-          class="dot"
-          style:background={keyPresent ? 'var(--ok)' : 'var(--warn)'}
-        ></span>
-        <span class="title">OpenAI</span>
-      </div>
-
-      <section>
-        <div class="label">OpenAI Admin API key</div>
-        <div class="hint">Stored in the OS keychain, never in a config file.</div>
-        {#if keyPresent && !editingKey}
-          <div class="hint">✓ A key is configured.</div>
-          <div class="row">
-            <button class="save" onclick={() => (editingKey = true)} disabled={busy}>Replace</button>
-            <button class="save" onclick={removeKey} disabled={busy}>Remove</button>
-          </div>
-        {:else}
-          <div class="hint">
-            Needs an <strong>admin</strong> key (<code>sk-admin-...</code>). Project and
-            service-account keys can't read organization billing.
-            <button type="button" class="link" onclick={openAdminKeyPage}
-              >Get an admin key</button
-            >
-          </div>
-          <div class="row">
-            <input
-              type="password"
-              aria-label="OpenAI Admin API key"
-              placeholder="sk-admin-..."
-              autocomplete="off"
-              bind:value={keyInput}
-              oninput={() => (canSaveAnyway = false)}
-              disabled={busy}
-            />
-            <button class="save" onclick={saveKey} disabled={busy}>Save</button>
-            {#if keyPresent}
-              <button
-                class="save"
-                onclick={() => {
-                  editingKey = false;
-                  keyInput = '';
-                  canSaveAnyway = false;
-                }}
-                disabled={busy}>Cancel</button
-              >
-            {/if}
-          </div>
-          {#if canSaveAnyway}
-            <div class="row">
-              <button class="save" onclick={saveAnyway} disabled={busy}>Save anyway</button>
-            </div>
-          {/if}
-        {/if}
-      </section>
-
-      <label class="toggle">
-        <input
-          type="checkbox"
-          checked={settings.providers.openai_enabled}
-          disabled={busy}
-          onchange={(e) => toggle('openai', e.currentTarget.checked)}
-        />
-        <span>OpenAI usage polling</span>
-      </label>
-      <label class="toggle">
-        <input
-          type="checkbox"
-          checked={settings.providers.codex_enabled}
-          disabled={busy}
-          onchange={(e) => toggle('codex', e.currentTarget.checked)}
-        />
-        <span>Codex quota scanning</span>
-      </label>
-    </div>
-
-    <div class="connector">
-      <div class="chd"><span class="title">Tray indicators</span></div>
-      <label class="toggle">
-        <span>Provider display</span>
-        <select aria-label="Tray provider display" value={settings.tray.mode} disabled={busy}
+        <span>Tray icons</span>
+        <select aria-label="Tray icons" value={settings.tray.mode} disabled={busy}
           onchange={(e) => updateTray({ mode: e.currentTarget.value as TraySettings['mode'] })}>
-          <option value="separate">Separate providers</option>
-          <option value="combined">Highest utilization</option>
+          <option value="separate">One per provider</option>
+          <option value="combined">One combined icon</option>
         </select>
       </label>
       <label class="toggle">
@@ -429,32 +290,154 @@
           <option value="weekly">Weekly</option>
         </select>
       </label>
-      <div class="hint">Applies to both providers. Hover for the window and exact percentage. A missing selected window is unavailable.</div>
+      {#if settings.tray.mode === 'combined'}
+        <div class="hint">Shows the provider closest to its quota.</div>
+      {/if}
       {#if isMac}
         <label class="toggle">
           <input type="checkbox" checked={settings.tray.show_percentages} disabled={busy}
             onchange={(e) => updateTray({ show_percentages: e.currentTarget.checked })} />
           <span>Show percentages in the menu bar</span>
         </label>
-      {:else}
-        <div class="hint">A identifies Anthropic's Claude quota; O identifies OpenAI's Codex quota. Percentages appear in tooltips.</div>
       {/if}
     </div>
 
+    <label class="toggle">
+      <input
+        type="checkbox"
+        checked={launchAtLogin}
+        disabled={busy}
+        onchange={(e) => toggleLaunchAtLogin(e.currentTarget.checked)}
+      />
+      <span>Launch at login</span>
+    </label>
+
     <div class="connector">
-      <div class="chd">
-        <span class="title">General</span>
-      </div>
+      <h2 class="title">Usage sources</h2>
       <label class="toggle">
         <input
           type="checkbox"
-          checked={launchAtLogin}
+          checked={settings.providers.anthropic_enabled}
           disabled={busy}
-          onchange={(e) => toggleLaunchAtLogin(e.currentTarget.checked)}
+          onchange={(e) => toggle('anthropic', e.currentTarget.checked)}
         />
-        <span>Launch at login</span>
+        <span>Check Claude quota online</span>
       </label>
-      <div class="hint">Start Balanze in the tray automatically when you sign in.</div>
+      {#if wire}
+        <details ontoggle={(e) => { if (!e.currentTarget.open) confirmingReplace = false; }}>
+          <summary>Claude Code status line <span>{wire.status === 'wired' ? 'Balanze' : wire.status === 'unwired' ? 'Off' : 'Custom command'}</span></summary>
+          <div class="detail-body">
+            {#if wire.status === 'wired'}
+              <div class="row">
+                <button class="save" onclick={() => setWire(false)} disabled={busy}>Turn off</button>
+              </div>
+            {:else if wire.status === 'unwired'}
+              <div class="hint">Show live 5h / 7d quota directly in Claude Code's status line.</div>
+              <div class="row">
+                <button class="save" onclick={() => setWire(true)} disabled={busy}>Use Balanze</button>
+              </div>
+            {:else}
+              <div class="hint">Current command</div>
+              <div class="occupied">{wire.command}</div>
+              {#if confirmingReplace}
+                <div class="hint">This overwrites it with Balanze's line. You can restore it anytime.</div>
+                <div class="row">
+                  <button class="save" onclick={replace} disabled={busy}>Replace</button>
+                  <button class="save" onclick={() => (confirmingReplace = false)} disabled={busy}
+                    >Cancel</button
+                  >
+                </div>
+              {:else}
+                <div class="row">
+                  <button class="save" onclick={() => (confirmingReplace = true)} disabled={busy}
+                    >Replace with Balanze's</button
+                  >
+                </div>
+              {/if}
+            {/if}
+            {#if wire.replaced_command}
+              <div class="row">
+                <button class="save" onclick={restore} disabled={busy}
+                  >Restore "{wire.replaced_command}"</button
+                >
+              </div>
+            {/if}
+          </div>
+        </details>
+      {/if}
+
+      <label class="toggle">
+        <input
+          type="checkbox"
+          checked={settings.providers.openai_enabled}
+          disabled={busy}
+          onchange={(e) => toggle('openai', e.currentTarget.checked)}
+        />
+        <span>Track OpenAI API costs</span>
+      </label>
+      <details ontoggle={(e) => {
+        if (!e.currentTarget.open) {
+          keyInput = '';
+          editingKey = false;
+          canSaveAnyway = false;
+        }
+      }}>
+        <summary>OpenAI Admin API key <span>{keyPresent ? 'Saved' : 'Add key'}</span></summary>
+        <div class="detail-body">
+          {#if keyPresent && !editingKey}
+            <div class="row">
+              <button class="save" onclick={() => (editingKey = true)} disabled={busy}>Replace</button>
+              <button class="save" onclick={removeKey} disabled={busy}>Remove</button>
+            </div>
+          {:else}
+            <div class="hint">Saved in your system keychain.</div>
+            <div class="hint">
+              Needs an <strong>admin</strong> key (<code>sk-admin-...</code>). Project and
+              service-account keys can't read organization billing.
+              <button type="button" class="link" onclick={openAdminKeyPage}
+                >Get an admin key</button
+              >
+            </div>
+            <div class="row">
+              <input
+                type="password"
+                aria-label="OpenAI Admin API key"
+                placeholder="sk-admin-..."
+                autocomplete="off"
+                bind:value={keyInput}
+                oninput={() => (canSaveAnyway = false)}
+                disabled={busy}
+              />
+              <button class="save" onclick={saveKey} disabled={busy}>Save</button>
+              {#if keyPresent}
+                <button
+                  class="save"
+                  onclick={() => {
+                    editingKey = false;
+                    keyInput = '';
+                    canSaveAnyway = false;
+                  }}
+                  disabled={busy}>Cancel</button
+                >
+              {/if}
+            </div>
+            {#if canSaveAnyway}
+              <div class="row">
+                <button class="save" onclick={saveAnyway} disabled={busy}>Save anyway</button>
+              </div>
+            {/if}
+          {/if}
+        </div>
+      </details>
+      <label class="toggle">
+        <input
+          type="checkbox"
+          checked={settings.providers.codex_enabled}
+          disabled={busy}
+          onchange={(e) => toggle('codex', e.currentTarget.checked)}
+        />
+        <span>Read local Codex quota</span>
+      </label>
     </div>
   {:else if status}
     <button type="button" disabled={busy} onclick={reloadSettings}>Reload settings</button>
@@ -477,11 +460,13 @@
   .name { font-size: var(--text-lg); font-weight: 700; letter-spacing: -.01em; }
   .connector { border-radius: 12px; background: var(--tile-face); box-shadow: var(--tile-elev);
     padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-3); }
-  .chd { display: flex; align-items: center; gap: var(--sp-2); }
-  .dot { width: var(--sp-2); height: var(--sp-2); border-radius: 50%; flex: none; }
-  .title { font-size: var(--text-base); font-weight: 600; }
-  section { display: flex; flex-direction: column; gap: 6px; }
-  .label { font-size: var(--text-sm); font-weight: 600; }
+  .title { margin: 0; font-size: var(--text-base); font-weight: 600; }
+  details { margin-left: var(--sp-3); border-left: 1px solid var(--hair); padding-left: var(--sp-2); }
+  summary { padding: 5px 0; cursor: pointer; font-size: var(--text-sm); }
+  summary span { color: var(--ink2); float: right; }
+  .detail-body { display: grid; gap: 6px; padding: 6px 0; }
+  .toggle:has(select) { justify-content: space-between; }
+  .save { overflow-wrap: anywhere; }
   .hint { font-size: var(--text-xs); color: var(--faint); line-height: 1.35; }
   .link { background: none; border: none; padding: 0; font: inherit; color: var(--ink2);
     text-decoration: underline; cursor: pointer; }
