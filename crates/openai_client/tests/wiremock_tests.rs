@@ -330,19 +330,51 @@ async fn corrupt_or_unsupported_store_fails_closed_before_http() {
         .mount(&server)
         .await;
 
-    for document in ["not json", r#"{"schema_version":999,"entries":{}}"#] {
+    for (document, diagnostic) in [
+        ("not json", "corrupt"),
+        (r#"{"schema_version":2}"#, "corrupt"),
+        (
+            r#"{"schema_version":2,"entries":"private-value"}"#,
+            "corrupt",
+        ),
+        (
+            r#"{"schema_version":null,"fingerprint":"other"}"#,
+            "corrupt",
+        ),
+        (r#"{"entries":{},"fingerprint":"other"}"#, "corrupt"),
+        (
+            r#"{"schema_version":999,"entries":{}}"#,
+            "schema version 999",
+        ),
+    ] {
         let dir = tempdir().unwrap();
-        std::fs::write(dir.path().join("openai-cost.json"), document).unwrap();
-        let error = gated_costs_this_month_with_cache(
-            &server.uri(),
-            "test-admin-key",
-            Duration::from_secs(30),
-            dir.path().to_path_buf(),
-        )
-        .await
-        .expect_err("invalid gate store must fail closed");
-        assert!(matches!(error, CostsGateError::Unavailable { .. }));
+        let path = dir.path().join("openai-cost.json");
+        std::fs::write(&path, document).unwrap();
+        for _ in 0..2 {
+            let error = gated_costs_this_month_with_cache(
+                &server.uri(),
+                "test-admin-key",
+                Duration::from_secs(30),
+                dir.path().to_path_buf(),
+            )
+            .await
+            .expect_err("invalid gate store must fail closed");
+            let CostsGateError::Unavailable {
+                message,
+                cached: None,
+            } = error
+            else {
+                panic!("expected an unavailable gate without a cached value");
+            };
+            assert!(
+                message.contains("openai-cost.json") && message.contains(diagnostic),
+                "{message}"
+            );
+            assert!(!message.contains("private-value"));
+            assert_eq!(std::fs::read(&path).unwrap(), document.as_bytes());
+        }
     }
+    assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]
