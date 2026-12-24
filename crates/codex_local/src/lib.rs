@@ -168,7 +168,7 @@ mod tests {
     const TOKEN_COUNT_3PCT: &str = r#"{"timestamp":"2026-05-14T06:23:25.393Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":29331}},"rate_limits":{"limit_id":"codex","limit_name":null,"primary":{"used_percent":3.0,"window_minutes":10080,"resets_at":1779344602},"secondary":null,"credits":null,"plan_type":"go","rate_limit_reached_type":null}}}"#;
     const TOKEN_COUNT_5PCT: &str = r#"{"timestamp":"2026-05-14T07:05:00.000Z","type":"event_msg","payload":{"type":"token_count","info":{},"rate_limits":{"limit_id":"codex","primary":{"used_percent":5.0,"window_minutes":10080,"resets_at":1779344607},"secondary":null,"plan_type":"go","rate_limit_reached_type":null}}}"#;
 
-    fn touch_jsonl(path: &Path, content: &str, mtime_offset_secs: i64) {
+    fn touch_jsonl(path: &Path, content: impl AsRef<[u8]>, mtime_offset_secs: i64) {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).unwrap();
         }
@@ -189,12 +189,12 @@ mod tests {
         let root = tmp.path();
         touch_jsonl(
             &root.join("2026/05/14/rollout-older.jsonl"),
-            &format!("{SESSION_META}\n{TOKEN_COUNT_3PCT}\n"),
+            format!("{SESSION_META}\n{TOKEN_COUNT_3PCT}\n"),
             -3600,
         );
         touch_jsonl(
             &root.join("2026/05/15/rollout-newer.jsonl"),
-            &format!("{SESSION_META}\n{TOKEN_COUNT_5PCT}\n"),
+            format!("{SESSION_META}\n{TOKEN_COUNT_5PCT}\n"),
             -60,
         );
 
@@ -220,12 +220,37 @@ mod tests {
     }
 
     #[test]
+    fn invalid_bytes_around_quota_do_not_hide_the_reading() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("rollout.jsonl");
+        let bytes = [
+            b"\xff\n".as_slice(),
+            TOKEN_COUNT_5PCT.as_bytes(),
+            b"\n\xfe\n",
+        ]
+        .concat();
+        fs::write(&path, bytes).unwrap();
+        let snapshot = read_latest_quota_snapshot(&path).unwrap().unwrap();
+        assert_eq!(snapshot.primary.used_percent, 5.0);
+    }
+
+    #[test]
+    fn unreadable_records_in_newest_rollout_allow_fallback() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path();
+        touch_jsonl(&root.join("rollout-older.jsonl"), TOKEN_COUNT_3PCT, -3600);
+        touch_jsonl(&root.join("rollout-newer.jsonl"), b"\xff\n\xfe\n", -60);
+        let snapshot = read_codex_quota_from_dir(root).unwrap().unwrap();
+        assert_eq!(snapshot.primary.used_percent, 3.0);
+    }
+
+    #[test]
     fn fallback_does_not_parse_unbounded_old_session_history() {
         let tmp = TempDir::new().unwrap();
         let root = tmp.path();
         touch_jsonl(
             &root.join("rollout-valid-but-too-old.jsonl"),
-            &format!("{SESSION_META}\n{TOKEN_COUNT_3PCT}\n"),
+            format!("{SESSION_META}\n{TOKEN_COUNT_3PCT}\n"),
             -10_000,
         );
         for index in 0..=MAX_FALLBACK_SESSION_FILES {

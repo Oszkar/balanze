@@ -110,7 +110,12 @@ fn home_dir() -> Option<PathBuf> {
 fn credentials_malformed(path: PathBuf, error: serde_json::Error) -> OAuthError {
     OAuthError::CredentialsMalformed {
         path,
-        reason: redact::redact_for_display(&error.to_string()),
+        reason: format!(
+            "{:?} at line {} column {}",
+            error.classify(),
+            error.line(),
+            error.column()
+        ),
     }
 }
 
@@ -306,19 +311,19 @@ mod tests {
     fn credential_type_error_does_not_expose_secret() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".credentials.json");
-        let leaked = format!("sk-ant-oat01-{}", "A".repeat(40));
+        let leaked = "unprefixed-synthetic-value";
         let payload = format!(r#"{{"claudeAiOauth":"{leaked}"}}"#);
         std::fs::write(&path, payload).unwrap();
 
         let error = load_from(&path).expect_err("type-confused credential must fail");
         let message = error.to_string();
         assert!(
-            !message.contains(&leaked),
+            !message.contains(leaked),
             "credential parse error exposed the raw token"
         );
         assert!(
-            message.contains("REDACTED"),
-            "credential parse error omitted the redaction marker: {message}"
+            message.contains("Data at line 1 column "),
+            "credential parse error omitted the category or location: {message}"
         );
     }
 
