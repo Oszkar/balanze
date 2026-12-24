@@ -105,7 +105,6 @@ impl GateEntry {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 struct GateStore {
     schema_version: u32,
-    #[serde(default)]
     entries: BTreeMap<String, GateEntry>,
     #[serde(default)]
     fingerprint: String,
@@ -358,14 +357,13 @@ fn reserve_once(
     if !store.entries.contains_key(identity) {
         prune_expired_entries(&mut store, now);
         if store.entries.len() >= MAX_GATE_IDENTITIES {
-            let cached = store.entries.get(identity).and_then(GateEntry::cached);
             drop(lease);
             return Ok(ReserveAttempt::Decision(ReserveDecision::Deferred(
                 CostsGateError::Deferred {
                     reason: GateDeferredReason::Capacity,
                     retry_after_secs: COSTS_GATE_SECS as u64,
                     failure: None,
-                    cached,
+                    cached: None,
                 },
             )));
         }
@@ -531,21 +529,36 @@ fn load_store(
         }
         Err(error) => return Err(error),
     };
-    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(invalid_data)?;
-    if let Some(version) = value
-        .get("schema_version")
-        .and_then(serde_json::Value::as_u64)
-    {
+    let corrupt = || {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            format!(
+                "OpenAI Costs gate store at {} is corrupt. Leave the file in place and report this error with your Balanze version.",
+                path.display()
+            ),
+        )
+    };
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| corrupt())?;
+    if let Some(version) = value.get("schema_version") {
+        let version = version.as_u64().ok_or_else(&corrupt)?;
         if version != u64::from(STORE_SCHEMA_VERSION) {
             return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidData,
-                format!("unsupported OpenAI Costs gate schema version {version}"),
+                std::io::ErrorKind::Unsupported,
+                format!(
+                    "OpenAI Costs gate store at {} uses unsupported schema version {version}. Use a Balanze release that supports this version and leave the file in place.",
+                    path.display()
+                ),
             ));
         }
-        return serde_json::from_value(value).map_err(invalid_data);
+        return serde_json::from_value(value).map_err(|_| corrupt());
     }
 
-    let legacy: LegacyEntry = serde_json::from_value(value).map_err(invalid_data)?;
+    // A damaged versioned envelope can also carry the legacy projection.
+    // Migrating that projection would discard the other reservations.
+    if value.get("entries").is_some() {
+        return Err(corrupt());
+    }
+    let legacy: LegacyEntry = serde_json::from_value(value).map_err(|_| corrupt())?;
     let mut store = GateStore::default();
     if legacy.fingerprint != key_fingerprint {
         return Ok(store);
@@ -1139,10 +1152,23 @@ mod tests {
         for index in 0..MAX_GATE_IDENTITIES {
             let key = format!("key-{index}");
             let identity = request_fingerprint(&key, "https://api.openai.com");
-            assert!(matches!(
-                reserve_once(dir.path(), &identity, &key_fingerprint(&key), t0()).unwrap(),
-                ReserveAttempt::Decision(ReserveDecision::Reserved { .. })
-            ));
+            let key_id = key_fingerprint(&key);
+            let ReserveAttempt::Decision(ReserveDecision::Reserved { token, .. }) =
+                reserve_once(dir.path(), &identity, &key_id, t0()).unwrap()
+            else {
+                panic!("expected a reservation");
+            };
+            assert!(
+                complete_once(
+                    dir.path(),
+                    &identity,
+                    &key_id,
+                    &token,
+                    t0(),
+                    Ok(costs(t0(), 123))
+                )
+                .unwrap()
+            );
         }
         let ninth = reserve_once(
             dir.path(),
@@ -1155,6 +1181,7 @@ mod tests {
             ninth,
             ReserveAttempt::Decision(ReserveDecision::Deferred(CostsGateError::Deferred {
                 reason: GateDeferredReason::Capacity,
+                cached: None,
                 ..
             }))
         ));
