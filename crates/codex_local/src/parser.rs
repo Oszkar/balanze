@@ -23,8 +23,8 @@
 //!   and a count in the message. Distinct from `Ok(None)` (no
 //!   `token_count` events at all - session crashed before quota
 //!   accounting fired).
-//! - **`Ok(None)`**: the file is well-formed but contains zero
-//!   `token_count` event_msgs.
+//! - **`Ok(None)`**: no recognizable account `token_count` event_msgs.
+//!   Malformed JSON and invalid UTF-8 records are skipped individually.
 //! - **`Ok(Some(_))`**: at least one `token_count` event parsed
 //!   successfully; we return the latest.
 
@@ -66,7 +66,7 @@ pub fn read_latest_quota_snapshot(path: &Path) -> Result<Option<CodexQuotaSnapsh
     // last two token_count events. Only advances on events that carry tokens.
     let mut prev_token_sample: Option<(DateTime<Utc>, u64)> = None;
 
-    for (idx, line_result) in reader.lines().enumerate() {
+    for (idx, line_result) in reader.split(b'\n').enumerate() {
         let line_no = idx + 1; // 1-indexed for human-readable errors
         let line = match line_result {
             Ok(l) => l,
@@ -76,6 +76,9 @@ pub fn read_latest_quota_snapshot(path: &Path) -> Result<Option<CodexQuotaSnapsh
                     source,
                 });
             }
+        };
+        let Ok(line) = std::str::from_utf8(&line) else {
+            continue;
         };
         let trimmed = line.trim();
         if trimmed.is_empty() {

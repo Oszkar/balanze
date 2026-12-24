@@ -208,6 +208,11 @@ pub enum SettingsError {
     #[error("settings file at {path:?} is malformed: {reason}")]
     Malformed { path: PathBuf, reason: String },
 
+    #[error(
+        "settings schema version {version} is newer than supported version {SCHEMA_VERSION}; update Balanze to edit these settings"
+    )]
+    UnsupportedVersion { version: u32 },
+
     #[error("timed out after {timeout_ms} ms waiting for settings lock at {path:?}")]
     LockTimeout { path: PathBuf, timeout_ms: u128 },
 }
@@ -397,14 +402,10 @@ fn migrate_statusline_lines_value(obj: &mut serde_json::Map<String, serde_json::
     }
 }
 
-/// Load settings for an update path. Identical to [`load`] on the happy path,
-/// but the distinct name is a guard rail: a mutation caller must never
-/// `.unwrap_or_default()` the result. Production mutations use [`begin_update`]
-/// or [`update`], which call this only after acquiring the stable cross-process
-/// lock. A missing file still yields `Settings::default()` (a first-ever save is
-/// not data loss), but a `Malformed` or `Io` error is propagated so the caller
-/// bails instead of resetting. See [`UPDATE_LOAD_HINT`] for the caller-facing
-/// message.
+/// Load settings for an update path. Rejects newer schemas before mutation.
+/// Production mutations use [`begin_update`] or [`update`] to reload under the
+/// cross-process lock. A missing file yields defaults for first-time setup.
+/// Propagate load errors so an existing file cannot be reset to defaults.
 pub fn load_for_update() -> Result<Settings, SettingsError> {
     let path = default_path()?;
     load_for_update_from(&path)
@@ -413,14 +414,17 @@ pub fn load_for_update() -> Result<Settings, SettingsError> {
 /// Explicit-path variant of [`load_for_update`], for tests and any future
 /// `--config` override path.
 pub fn load_for_update_from(path: &Path) -> Result<Settings, SettingsError> {
-    load_from(path)
+    let settings = load_from(path)?;
+    if settings.version > SCHEMA_VERSION {
+        return Err(SettingsError::UnsupportedVersion {
+            version: settings.version,
+        });
+    }
+    Ok(settings)
 }
 
-/// Shared caller-facing hint when [`load_for_update`] errors. Kept here so the
-/// CLI mutation paths consistently distinguish malformed or unreadable settings
-/// from temporary lock contention; callers append the propagated error for the
-/// path + reason.
-pub const UPDATE_LOAD_HINT: &str = "refusing to update settings.json; fix a malformed or unreadable file, or retry after the current settings operation finishes";
+/// CLI mutation callers append the underlying settings error to this context.
+pub const UPDATE_LOAD_HINT: &str = "refusing to update settings.json";
 
 /// An exclusive, cross-process settings transaction. The lock is held from the
 /// latest on-disk load until this value is dropped. Coupled workflows such as
@@ -894,6 +898,26 @@ mod tests {
         .unwrap();
         let s = load_from(&path).expect("load");
         assert!(s.providers.openai_enabled);
+    }
+
+    #[test]
+    fn future_settings_are_readable_but_refused_before_mutation() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        let future_version = SCHEMA_VERSION + 1;
+        let original = format!(
+            r#"{{ "version": {future_version}, "providers": {{ "openai_enabled": true, "future": {{ "limit": 7 }} }} }}"#
+        );
+        fs::write(&path, &original).unwrap();
+        let settings = load_from(&path).unwrap();
+        assert_eq!(settings.version, future_version);
+        assert!(settings.providers.openai_enabled);
+
+        let result = update_at::<SettingsError>(&path, |_| panic!("mutation must not run"));
+        assert!(
+            matches!(result, Err(SettingsError::UnsupportedVersion { version }) if version == future_version)
+        );
+        assert_eq!(fs::read(&path).unwrap(), original.as_bytes());
     }
 
     #[test]
