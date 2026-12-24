@@ -11,16 +11,13 @@ use std::path::Path;
 
 use thiserror::Error;
 
-use crate::{
-    NON_STRING_STATUSLINE_COMMAND, StatuslineError, WireStatus, read_wire_status,
-    restore_statusline, wire_statusline,
-};
+use crate::wiring::{ClaudeSettings, restore_document};
+use crate::{StatuslineError, WireStatus, read_wire_status};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplaceOutcome {
     Wired,
     Replaced { displaced: String },
-    ReplacedWithoutBackup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +55,7 @@ pub fn replace_statusline_with_backup(
         &balanze_settings_path,
         claude_settings_path,
         invocation,
-        wire_statusline,
+        ClaudeSettings::set_command,
         |transaction| transaction.publish(),
     )
 }
@@ -67,15 +64,16 @@ fn replace_statusline_with_backup_at(
     balanze_settings_path: &Path,
     claude_settings_path: &Path,
     invocation: &str,
-    write_claude: impl FnOnce(&Path, &str) -> Result<(), StatuslineError>,
+    write_claude: impl FnOnce(ClaudeSettings, &str) -> Result<(), StatuslineError>,
     rollback_balanze: impl FnOnce(&settings::SettingsTransaction) -> Result<(), settings::SettingsError>,
 ) -> Result<ReplaceOutcome, StatuslineWorkflowError> {
     let mut transaction = settings::begin_update_at(balanze_settings_path)?;
     let prior_backup = transaction.settings().statusline.replaced_command.clone();
-    let status = read_wire_status(claude_settings_path)?;
+    let document = ClaudeSettings::read(claude_settings_path)?;
+    let status = document.status()?;
 
     let displaced = match &status {
-        WireStatus::OccupiedBy(command) if command != NON_STRING_STATUSLINE_COMMAND => {
+        WireStatus::OccupiedBy(command) => {
             transaction.settings_mut().statusline.replaced_command = Some(command.clone());
             transaction.publish()?;
             Some(command.clone())
@@ -83,13 +81,14 @@ fn replace_statusline_with_backup_at(
         _ => None,
     };
 
-    if let Err(write) = write_claude(claude_settings_path, invocation) {
+    let target = document.path.clone();
+    if let Err(write) = write_claude(document, invocation) {
         // Atomic publication can return an error after rename (parent fsync).
         // Only discard the new backup when a reread proves the displaced
         // command is still installed. An unreadable or changed file leaves
         // publication uncertain, so keeping the backup is the safe outcome.
         if displaced.as_ref().is_some_and(|command| {
-            matches!(read_wire_status(claude_settings_path), Ok(WireStatus::OccupiedBy(current)) if current == *command)
+            matches!(read_wire_status(&target), Ok(WireStatus::OccupiedBy(current)) if current == *command)
         }) {
             transaction.settings_mut().statusline.replaced_command = prior_backup;
             if let Err(rollback) = rollback_balanze(&transaction) {
@@ -99,10 +98,9 @@ fn replace_statusline_with_backup_at(
         return Err(StatuslineWorkflowError::Statusline(write));
     }
 
-    Ok(match (status, displaced) {
-        (WireStatus::OccupiedBy(_), Some(displaced)) => ReplaceOutcome::Replaced { displaced },
-        (WireStatus::OccupiedBy(_), None) => ReplaceOutcome::ReplacedWithoutBackup,
-        (WireStatus::Unwired | WireStatus::WiredToBalanze, _) => ReplaceOutcome::Wired,
+    Ok(match displaced {
+        Some(displaced) => ReplaceOutcome::Replaced { displaced },
+        None => ReplaceOutcome::Wired,
     })
 }
 
@@ -119,7 +117,8 @@ fn restore_statusline_from_backup_at(
 ) -> Result<RestoreOutcome, StatuslineWorkflowError> {
     let mut transaction = settings::begin_update_at(balanze_settings_path)?;
     let previous = transaction.settings().statusline.replaced_command.clone();
-    let status = read_wire_status(claude_settings_path)?;
+    let document = ClaudeSettings::read(claude_settings_path)?;
+    let status = document.status()?;
 
     if let Some(previous) = previous {
         if let WireStatus::OccupiedBy(current) = &status {
@@ -133,14 +132,7 @@ fn restore_statusline_from_backup_at(
             });
         }
 
-        if !restore_statusline(claude_settings_path, Some(&previous))? {
-            let occupying_command = match read_wire_status(claude_settings_path)? {
-                WireStatus::OccupiedBy(command) => command,
-                WireStatus::Unwired => "<unwired>".to_string(),
-                WireStatus::WiredToBalanze => "<Balanze>".to_string(),
-            };
-            return Ok(RestoreOutcome::Refused { occupying_command });
-        }
+        restore_document(document, Some(&previous))?;
         transaction.settings_mut().statusline.replaced_command = None;
         transaction.publish()?;
         return Ok(RestoreOutcome::Restored(previous));
@@ -148,7 +140,7 @@ fn restore_statusline_from_backup_at(
 
     match status {
         WireStatus::WiredToBalanze => {
-            if restore_statusline(claude_settings_path, None)? {
+            if restore_document(document, None)? {
                 Ok(RestoreOutcome::Unwired)
             } else {
                 Ok(RestoreOutcome::NothingToDo)
@@ -174,6 +166,74 @@ mod tests {
         let mut transaction = settings::begin_update_at(path).unwrap();
         transaction.settings_mut().statusline.replaced_command = backup.map(str::to_string);
         transaction.commit().unwrap();
+    }
+
+    #[test]
+    fn replace_and_restore_preserve_statusline_options() {
+        let dir = tempfile::tempdir().unwrap();
+        let balanze = dir.path().join("balanze.json");
+        let claude = dir.path().join("claude.json");
+        for stanza in [
+            serde_json::json!({"type":"command","command":"old","padding":3}),
+            serde_json::json!({"command":"old","padding":3}),
+        ] {
+            let original = serde_json::json!({"statusLine":stanza, "theme":"dark"});
+            std::fs::write(&claude, original.to_string()).unwrap();
+            replace_statusline_with_backup_at(
+                &balanze,
+                &claude,
+                crate::STATUSLINE_INVOCATION,
+                ClaudeSettings::set_command,
+                |tx| tx.publish(),
+            )
+            .unwrap();
+            let mut expected = original.clone();
+            expected["statusLine"]["command"] = crate::STATUSLINE_INVOCATION.into();
+            let current = || {
+                serde_json::from_slice::<serde_json::Value>(&std::fs::read(&claude).unwrap())
+                    .unwrap()
+            };
+            assert_eq!(current(), expected);
+            restore_statusline_from_backup_at(&balanze, &claude).unwrap();
+            assert_eq!(current(), original);
+        }
+    }
+
+    #[test]
+    fn replace_detects_intervening_edits_after_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let balanze = dir.path().join("balanze.json");
+        let claude = dir.path().join("claude.json");
+        for edited_command in ["old", "competing"] {
+            write_claude_settings(&claude, "old");
+            save_balanze_settings(&balanze, Some("prior"));
+            let edited = serde_json::json!({"theme":"light","statusLine":{"type":"command","command":edited_command}}).to_string();
+            let error = replace_statusline_with_backup_at(
+                &balanze,
+                &claude,
+                crate::STATUSLINE_INVOCATION,
+                |document, command| {
+                    std::fs::write(&claude, &edited).unwrap();
+                    document.set_command(command)
+                },
+                |tx| tx.publish(),
+            )
+            .unwrap_err();
+            assert!(error.to_string().contains("Retry"));
+            assert_eq!(std::fs::read_to_string(&claude).unwrap(), edited);
+            let backup = settings::load_from(&balanze)
+                .unwrap()
+                .statusline
+                .replaced_command;
+            assert_eq!(
+                backup.as_deref(),
+                Some(if edited_command == "old" {
+                    "prior"
+                } else {
+                    "old"
+                })
+            );
+        }
     }
 
     #[test]
@@ -234,10 +294,11 @@ mod tests {
                 &balanze,
                 &claude,
                 "balanze-cli statusline",
-                |path, invocation| {
+                |document, invocation| {
                     // Model atomic_file's post-rename parent-sync failure:
                     // the replacement is visible even though the write fails.
-                    wire_statusline(path, invocation)?;
+                    let path = document.path.clone();
+                    document.set_command(invocation)?;
                     Err(StatuslineError::SettingsIo {
                         path: path.to_path_buf(),
                         source: std::io::Error::other("injected parent sync failure"),
@@ -287,7 +348,8 @@ mod tests {
                 &balanze,
                 &claude,
                 "balanze-cli statusline",
-                |path, _| {
+                |document, _| {
+                    let path = &document.path;
                     std::fs::write(path, contents).unwrap();
                     Err(StatuslineError::SettingsIo {
                         path: path.to_path_buf(),
@@ -359,23 +421,22 @@ mod tests {
     }
 
     #[test]
-    fn replace_reports_when_a_non_string_stanza_has_no_restorable_backup() {
+    fn replace_refuses_a_non_string_stanza_before_backup() {
         let dir = tempfile::tempdir().unwrap();
         let balanze = dir.path().join("balanze.json");
         let claude = dir.path().join("claude.json");
         save_balanze_settings(&balanze, None);
         std::fs::write(&claude, r#"{"statusLine":{"type":"command","command":42}}"#).unwrap();
 
-        assert_eq!(
+        assert!(
             replace_statusline_with_backup_at(
                 &balanze,
                 &claude,
                 "balanze-cli statusline",
-                wire_statusline,
+                ClaudeSettings::set_command,
                 |transaction| transaction.publish(),
             )
-            .unwrap(),
-            ReplaceOutcome::ReplacedWithoutBackup
+            .is_err()
         );
         assert!(
             settings::load_from(&balanze)
@@ -385,8 +446,8 @@ mod tests {
                 .is_none()
         );
         assert_eq!(
-            read_wire_status(&claude).unwrap(),
-            WireStatus::WiredToBalanze
+            std::fs::read_to_string(&claude).unwrap(),
+            r#"{"statusLine":{"type":"command","command":42}}"#
         );
     }
 

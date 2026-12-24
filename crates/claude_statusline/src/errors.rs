@@ -11,6 +11,16 @@ pub enum StatuslineError {
     #[error("statusline payload schema drift: {message}")]
     SchemaDrift { message: String },
 
+    #[error(
+        "Claude settings.json at {path:?} contains an unsupported statusLine stanza. Balanze can only replace a command it can restore."
+    )]
+    UnsupportedStanza { path: std::path::PathBuf },
+
+    #[error(
+        "Claude Code's statusLine is occupied. Use the explicit replace action to back up its command."
+    )]
+    Occupied,
+
     #[error("Claude settings.json not found (looked at {searched:?})")]
     SettingsMissing { searched: Vec<std::path::PathBuf> },
 

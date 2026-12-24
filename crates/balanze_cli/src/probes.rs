@@ -435,12 +435,10 @@ pub async fn probe_openai_key_online(key: &str) -> CheckResult {
 
 /// Probe 5: is Balanze's statusLine wired in Claude Code's settings.json?
 pub fn probe_statusline() -> CheckResult {
-    use claude_statusline::{
-        WireStatus, default_settings_path, locate_settings_path, read_wire_status,
-    };
-    let path = match locate_settings_path() {
+    use claude_statusline::{WireStatus, read_wire_status, settings_path_or_default};
+    let path = match settings_path_or_default() {
         Ok(p) => p,
-        Err(_) => default_settings_path(),
+        Err(e) => return CheckResult::fail(CheckCategory::Other, e.to_string(), None),
     };
     match read_wire_status(&path) {
         Ok(WireStatus::WiredToBalanze) => CheckResult::ok(
