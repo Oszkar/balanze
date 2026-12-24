@@ -21,6 +21,7 @@
 
   let settings = $state<Settings | null>(null);
   let wire = $state<StatuslineWire | null>(null);
+  let wireError = $state<string | null>(null);
   let keyPresent = $state(false);
   let editingKey = $state(false);
   let keyInput = $state('');
@@ -42,12 +43,12 @@
     } catch {
       keyPresent = false;
     }
-    // statusLine status is independent - a read failure here shouldn't block
-    // the rest of the panel, so just leave the section hidden.
+    wireError = null;
     try {
       wire = await getStatuslineStatus();
-    } catch {
+    } catch (e) {
       wire = null;
+      wireError = String(e);
     }
     // Launch-at-login is read live from the OS (source of truth). A read failure
     // shouldn't block the panel - default the toggle to off.
@@ -364,6 +365,8 @@
             {/if}
           </div>
         </details>
+      {:else if wireError}
+        <div class="hint" role="status">{wireError}</div>
       {/if}
 
       <label class="toggle">

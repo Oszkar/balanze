@@ -23,11 +23,6 @@ use crate::errors::StatuslineError;
 /// so the two can't drift.
 pub const STATUSLINE_INVOCATION: &str = "balanze-cli statusline";
 
-/// Sentinel `OccupiedBy` payload for a `statusLine` whose `.command` is absent
-/// or not a JSON string. It is not a runnable command, so callers must not back
-/// it up as a displaced command to restore later.
-pub const NON_STRING_STATUSLINE_COMMAND: &str = "<non-string statusLine>";
-
 /// Whether the `statusLine` stanza is owned by Balanze, absent, or taken by
 /// something else.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,24 +31,44 @@ pub enum WireStatus {
     Unwired,
     /// `statusLine.command` is exactly [`STATUSLINE_INVOCATION`].
     WiredToBalanze,
-    /// `statusLine.command` is a string but belongs to something else, or
-    /// `statusLine` is present but `.command` is not a string.
+    /// A supported stanza runs another command.
     OccupiedBy(String),
 }
 
 /// Return the first existing settings path, or `SettingsMissing` listing every
 /// path searched.
 pub fn locate_settings_path() -> Result<PathBuf, StatuslineError> {
-    let candidates = candidate_paths();
+    locate_candidates(candidate_paths())
+}
+
+fn locate_candidates(candidates: Vec<PathBuf>) -> Result<PathBuf, StatuslineError> {
     for path in &candidates {
-        if path.exists() {
-            return Ok(path.clone());
+        match std::fs::symlink_metadata(path) {
+            Ok(_) => {
+                resolve_settings_target(path)?;
+                return Ok(path.clone());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(source) => {
+                return Err(StatuslineError::SettingsIo {
+                    path: path.clone(),
+                    source,
+                });
+            }
         }
     }
     // candidate_paths() is empty only when no home/XDG var is set - unreachable on a normal desktop; mirrors anthropic_oauth::locate_credentials.
     Err(StatuslineError::SettingsMissing {
         searched: candidates,
     })
+}
+
+/// Select the create location only when every candidate is absent.
+pub fn settings_path_or_default() -> Result<PathBuf, StatuslineError> {
+    match locate_settings_path() {
+        Err(StatuslineError::SettingsMissing { .. }) => Ok(default_settings_path()),
+        result => result,
+    }
 }
 
 /// The canonical create location when no `settings.json` exists yet:
@@ -84,197 +99,142 @@ fn home_dir() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Inspect the `statusLine` stanza in an existing (or possibly absent) file.
-///
-/// - `path` does not exist                              → `Ok(Unwired)`
-/// - exists, valid JSON, no `"statusLine"` key          → `Ok(Unwired)`
-/// - exists, `statusLine.command` is exactly [`STATUSLINE_INVOCATION`]
-///   → `Ok(WiredToBalanze)`
-/// - exists, a different `statusLine.command` string → `Ok(OccupiedBy(cmd))`
-/// - exists, `statusLine` present but `.command` is not a string
-///   → `Ok(OccupiedBy("<non-string statusLine>"))`
-/// - exists, not valid JSON / root not an object        → `Err(SettingsMalformed{…})`
-/// - exists, io error reading                           → `Err(SettingsIo{…})`
-pub fn read_wire_status(path: &Path) -> Result<WireStatus, StatuslineError> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(WireStatus::Unwired),
-        Err(e) => {
-            return Err(StatuslineError::SettingsIo {
-                path: path.to_path_buf(),
-                source: e,
-            });
-        }
-    };
-
-    let root: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|e| StatuslineError::SettingsMalformed {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        })?;
-
-    // Root must be an object.
-    if !root.is_object() {
-        return Err(StatuslineError::SettingsMalformed {
-            path: path.to_path_buf(),
-            reason: "root is not a JSON object".to_string(),
-        });
-    }
-
-    let status_line = match root.get("statusLine") {
-        None => return Ok(WireStatus::Unwired),
-        Some(v) => v,
-    };
-
-    match status_line.get("command").and_then(|v| v.as_str()) {
-        Some(STATUSLINE_INVOCATION) => Ok(WireStatus::WiredToBalanze),
-        Some(cmd) => Ok(WireStatus::OccupiedBy(cmd.to_string())),
-        None => Ok(WireStatus::OccupiedBy(
-            NON_STRING_STATUSLINE_COMMAND.to_string(),
-        )),
-    }
+/// A single read supplies the ownership decision, the editable document,
+/// and the exact bytes expected at publication. None records an absent file.
+pub(super) struct ClaudeSettings {
+    pub(super) path: PathBuf,
+    original: Option<Vec<u8>>,
+    root: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Set `settings.json`'s `"statusLine"` to
-/// `{"type":"command","command":<invocation>}`, preserving every other key,
-/// via atomic tmp+fsync+rename. If the file does not exist, creates it
-/// (mkdir -p parent) as `{"statusLine":{...}}`.
-///
-/// Unconditionally sets `statusLine` - the no-clobber policy belongs to the
-/// caller, which must call [`read_wire_status`] first. Safe to call repeatedly
-/// with the canonical invocation (idempotent).
-///
-/// Note: the file is rewritten via `serde_json::to_vec_pretty`, so whitespace
-/// is normalized, but existing object-key insertion order is preserved.
-pub fn wire_statusline(path: &Path, invocation: &str) -> Result<(), StatuslineError> {
-    let path = resolve_settings_target(path)?;
-    wire_statusline_resolved(&path, invocation)
-}
-
-fn wire_statusline_resolved(path: &Path, invocation: &str) -> Result<(), StatuslineError> {
-    // Load + parse existing content, or start with an empty object.
-    // A single match on std::fs::read avoids the TOCTOU race of `if path.exists()
-    // { std::fs::read(path) }` where a delete between the two calls would yield
-    // a spurious SettingsIo instead of correctly creating the file.
-    let mut root: serde_json::Value = match std::fs::read(path) {
-        Ok(bytes) => {
-            let v: serde_json::Value =
-                serde_json::from_slice(&bytes).map_err(|e| StatuslineError::SettingsMalformed {
-                    path: path.to_path_buf(),
-                    reason: e.to_string(),
-                })?;
-            if !v.is_object() {
-                return Err(StatuslineError::SettingsMalformed {
-                    path: path.to_path_buf(),
-                    reason: "root is not a JSON object".to_string(),
-                });
-            }
-            v
-        }
+fn read_existing(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            serde_json::Value::Object(serde_json::Map::new())
+            // A dangling link installed during this operation is not a free slot.
+            match std::fs::symlink_metadata(path) {
+                Err(missing) if missing.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                _ => Err(e),
+            }
         }
-        Err(e) => {
-            return Err(StatuslineError::SettingsIo {
-                path: path.to_path_buf(),
-                source: e,
-            });
-        }
-    };
-
-    // Mutate only the statusLine key; all other keys are untouched.
-    root.as_object_mut().expect("guarded above").insert(
-        "statusLine".to_string(),
-        serde_json::json!({
-            "type": "command",
-            "command": invocation,
-        }),
-    );
-
-    atomic_write_json(path, &root)
+        Err(e) => Err(e),
+    }
 }
 
-/// Restore a previously-displaced `statusLine.command`.
-///
-/// Writes the stanza only when doing so cannot clobber a foreign command Balanze
-/// did not displace: `Some(cmd)` rewrites the stanza when it is Balanze's own
-/// line or empty; `None` removes Balanze's own line. If a foreign command
-/// currently occupies the stanza it is left untouched, upholding the
-/// never-touch-foreign-config invariant symmetric with the no-clobber wire path.
-/// Provider-agnostic: `cmd` is whatever string was displaced. Only Claude Code's
-/// `settings.json` statusLine stanza is ever written.
-///
-/// Returns `true` if the stanza was written (restored or unwired), `false` if a
-/// foreign command was left in place - so the caller can keep its backup.
+impl ClaudeSettings {
+    pub(super) fn read(path: &Path) -> Result<Self, StatuslineError> {
+        let supplied = path;
+        let path = resolve_settings_target(path)?;
+        let original = read_existing(&path).map_err(|source| StatuslineError::SettingsIo {
+            path: path.clone(),
+            source,
+        })?;
+        let root = match &original {
+            None => serde_json::Map::new(),
+            Some(bytes) => {
+                serde_json::from_slice(bytes).map_err(|e| StatuslineError::SettingsMalformed {
+                    path: supplied.to_owned(),
+                    reason: e.to_string(),
+                })?
+            }
+        };
+        Ok(Self {
+            path,
+            original,
+            root,
+        })
+    }
+
+    pub(super) fn status(&self) -> Result<WireStatus, StatuslineError> {
+        let Some(stanza) = self.root.get("statusLine") else {
+            return Ok(WireStatus::Unwired);
+        };
+        let unsupported = || StatuslineError::UnsupportedStanza {
+            path: self.path.clone(),
+        };
+        if stanza.get("type").is_some_and(|kind| kind != "command") {
+            return Err(unsupported());
+        }
+        match stanza
+            .get("command")
+            .and_then(|v| v.as_str())
+            .ok_or_else(unsupported)?
+        {
+            STATUSLINE_INVOCATION => Ok(WireStatus::WiredToBalanze),
+            command => Ok(WireStatus::OccupiedBy(command.to_owned())),
+        }
+    }
+
+    pub(super) fn set_command(mut self, command: &str) -> Result<(), StatuslineError> {
+        self.root
+            .entry("statusLine")
+            .or_insert_with(|| serde_json::json!({"type": "command"}))["command"] = command.into();
+        self.publish()
+    }
+
+    fn remove_command(mut self) -> Result<(), StatuslineError> {
+        self.root.remove("statusLine");
+        self.publish()
+    }
+
+    fn publish(&self) -> Result<(), StatuslineError> {
+        let path = &self.path;
+        let io_error = |source| StatuslineError::SettingsIo {
+            path: path.clone(),
+            source,
+        };
+        let serialized = serde_json::to_vec_pretty(&self.root).map_err(|e| {
+            StatuslineError::SettingsMalformed {
+                path: path.clone(),
+                reason: e.to_string(),
+            }
+        })?;
+        std::fs::create_dir_all(atomic_file::resolve_parent(path)).map_err(io_error)?;
+        atomic_file::atomic_write_checked(path, &serialized, atomic_file::Permissions::Default, |target| {
+            if (self.original.is_some() && target != path) || target.is_symlink() || read_existing(target)? != self.original {
+                return Err(std::io::Error::other("Claude settings changed during the operation. Retry using the current settings."));
+            }
+            Ok(())
+        }).map_err(io_error)
+    }
+}
+
+pub fn read_wire_status(path: &Path) -> Result<WireStatus, StatuslineError> {
+    ClaudeSettings::read(path)?.status()
+}
+
+/// Wire only a free slot or the same command. Explicit replacement owns backup.
+pub fn wire_statusline(path: &Path, invocation: &str) -> Result<(), StatuslineError> {
+    wire_document(ClaudeSettings::read(path)?, invocation)
+}
+
+fn wire_document(document: ClaudeSettings, invocation: &str) -> Result<(), StatuslineError> {
+    match document.status()? {
+        WireStatus::Unwired => document.set_command(invocation),
+        WireStatus::WiredToBalanze if invocation == STATUSLINE_INVOCATION => Ok(()),
+        WireStatus::OccupiedBy(current) if current == invocation => Ok(()),
+        _ => Err(StatuslineError::Occupied),
+    }
+}
+
+/// Restore into a free or Balanze-owned slot, or remove Balanze's own stanza.
 pub fn restore_statusline(path: &Path, previous: Option<&str>) -> Result<bool, StatuslineError> {
-    let path = resolve_settings_target(path)?;
-    restore_statusline_resolved(&path, previous)
+    restore_document(ClaudeSettings::read(path)?, previous)
 }
 
-fn restore_statusline_resolved(
-    path: &Path,
+pub(super) fn restore_document(
+    document: ClaudeSettings,
     previous: Option<&str>,
 ) -> Result<bool, StatuslineError> {
-    let status = read_wire_status(path)?;
-    match previous {
-        // A foreign command owns the stanza now - never overwrite it.
-        Some(_) if matches!(status, WireStatus::OccupiedBy(_)) => Ok(false),
-        Some(cmd) => {
-            wire_statusline_resolved(path, cmd)?;
-            Ok(true)
-        }
-        None if status == WireStatus::WiredToBalanze => {
-            unwire_statusline_resolved(path)?;
-            Ok(true)
-        }
-        None => Ok(false),
+    match (document.status()?, previous) {
+        (WireStatus::OccupiedBy(_), _) | (WireStatus::Unwired, None) => Ok(false),
+        (_, Some(command)) => document.set_command(command).map(|()| true),
+        (WireStatus::WiredToBalanze, None) => document.remove_command().map(|()| true),
     }
 }
 
-/// Remove the `statusLine` stanza from `settings.json`, preserving every other
-/// key, via the same atomic tmp+fsync+rename as [`wire_statusline`]. No-op
-/// (returns `Ok`) if the file or the `statusLine` key is absent.
-///
-/// Like `wire_statusline`, this is unconditional at the crate level - the
-/// no-clobber policy (only unwire a stanza we own) belongs to the caller, which
-/// should check [`read_wire_status`] first so it never strips another tool's
-/// `statusLine`.
 pub fn unwire_statusline(path: &Path) -> Result<(), StatuslineError> {
-    let path = resolve_settings_target(path)?;
-    unwire_statusline_resolved(&path)
-}
-
-fn unwire_statusline_resolved(path: &Path) -> Result<(), StatuslineError> {
-    let bytes = match std::fs::read(path) {
-        Ok(b) => b,
-        // Nothing to remove.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => {
-            return Err(StatuslineError::SettingsIo {
-                path: path.to_path_buf(),
-                source: e,
-            });
-        }
-    };
-
-    let mut root: serde_json::Value =
-        serde_json::from_slice(&bytes).map_err(|e| StatuslineError::SettingsMalformed {
-            path: path.to_path_buf(),
-            reason: e.to_string(),
-        })?;
-    let obj = root
-        .as_object_mut()
-        .ok_or_else(|| StatuslineError::SettingsMalformed {
-            path: path.to_path_buf(),
-            reason: "root is not a JSON object".to_string(),
-        })?;
-
-    // Key already absent → nothing to write.
-    if obj.remove("statusLine").is_none() {
-        return Ok(());
-    }
-
-    atomic_write_json(path, &root)
+    restore_statusline(path, None).map(|_| ())
 }
 
 fn resolve_settings_target(path: &Path) -> Result<PathBuf, StatuslineError> {
@@ -282,39 +242,6 @@ fn resolve_settings_target(path: &Path) -> Result<PathBuf, StatuslineError> {
         path: path.to_path_buf(),
         source,
     })
-}
-
-/// Atomically write `root` as pretty JSON to `path`: mkdir -p the parent,
-/// write a uniquely-named tmp, fsync, rename over the target, then fsync the
-/// dir (Unix). Shared by [`wire_statusline`] and [`unwire_statusline`].
-///
-/// Normalizes whitespace to pretty-printed JSON while preserving existing
-/// object-key insertion order. No 0o600 requirement: settings.json is not a
-/// secret file.
-fn atomic_write_json(path: &Path, root: &serde_json::Value) -> Result<(), StatuslineError> {
-    let serialized =
-        serde_json::to_vec_pretty(root).map_err(|e| StatuslineError::SettingsMalformed {
-            path: path.to_path_buf(),
-            reason: format!("re-serialize: {e}"),
-        })?;
-
-    // Normalize the parent (a bare relative target's `parent()` is `Some("")`)
-    // to exactly the directory `atomic_write` will use, so a relative target
-    // doesn't fail at `create_dir_all("")` before the helper runs.
-    let dir = atomic_file::resolve_parent(path);
-    std::fs::create_dir_all(dir).map_err(|e| StatuslineError::SettingsIo {
-        path: dir.to_path_buf(),
-        source: e,
-    })?;
-
-    // Claude Code's settings.json is not a secret, but preserving its existing
-    // mode across the replace (via `Permissions::Default`) is the right default.
-    atomic_file::atomic_write(path, &serialized, atomic_file::Permissions::Default).map_err(
-        |source| StatuslineError::SettingsIo {
-            path: path.to_path_buf(),
-            source,
-        },
-    )
 }
 
 #[cfg(test)]
@@ -363,6 +290,51 @@ mod tests {
     }
 
     // ── read_wire_status ────────────────────────────────────────────────────
+
+    #[test]
+    fn wire_and_restore_detect_intervening_edits() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        for restore in [false, true] {
+            for competing_command in [false, true] {
+                let mut root = serde_json::json!({"theme":"dark"});
+                if restore {
+                    root["statusLine"] = serde_json::json!({"type":"command","command":INVOCATION});
+                }
+                write_settings(&path, &root.to_string());
+                let document = ClaudeSettings::read(&path).unwrap();
+                if competing_command {
+                    root["statusLine"] =
+                        serde_json::json!({"type":"command","command":"someone-else"});
+                } else {
+                    root["theme"] = "light".into();
+                }
+                let edit = root.to_string();
+                write_settings(&path, &edit);
+                let result = if restore {
+                    restore_document(document, Some("saved")).map(|_| ())
+                } else {
+                    wire_document(document, INVOCATION)
+                };
+                assert!(result.unwrap_err().to_string().contains("Retry"));
+                assert_eq!(std::fs::read_to_string(&path).unwrap(), edit);
+            }
+        }
+    }
+
+    #[cfg(any(unix, windows))]
+    #[test]
+    fn dangling_first_candidate_blocks_fallback() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = dir.path().join("first.json");
+        let second = dir.path().join("second.json");
+        write_settings(&second, "{}");
+        if create_symlink_or_skip(&dir.path().join("missing"), &first) {
+            assert!(
+                matches!(locate_candidates(vec![first.clone(), second]), Err(StatuslineError::SettingsIo {path, ..}) if path == first)
+            );
+        }
+    }
 
     #[test]
     fn read_wire_status_missing_file_is_unwired() {
@@ -446,26 +418,24 @@ mod tests {
     }
 
     #[test]
-    fn read_wire_status_non_string_command_is_occupied() {
+    fn unfamiliar_stanzas_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        // statusLine present but .command is an integer, not a string.
-        write_settings(&path, r#"{"statusLine":{"type":"command","command":42}}"#);
-        match read_wire_status(&path).unwrap() {
-            WireStatus::OccupiedBy(s) => assert_eq!(s, "<non-string statusLine>"),
-            other => panic!("expected OccupiedBy(<non-string...>), got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn read_wire_status_no_command_key_is_occupied() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("settings.json");
-        // statusLine present but has no .command key at all.
-        write_settings(&path, r#"{"statusLine":{"type":"command"}}"#);
-        match read_wire_status(&path).unwrap() {
-            WireStatus::OccupiedBy(s) => assert_eq!(s, "<non-string statusLine>"),
-            other => panic!("expected OccupiedBy(<non-string...>), got {other:?}"),
+        for stanza in [
+            r#"{"type":"command","command":42}"#,
+            r#"{"type":"command"}"#,
+            r#"{"type":"other","command":"balanze-cli statusline"}"#,
+            "null",
+        ] {
+            let input = format!(r#"{{"statusLine":{stanza}}}"#);
+            write_settings(&path, &input);
+            assert!(matches!(
+                read_wire_status(&path),
+                Err(StatuslineError::UnsupportedStanza { .. })
+            ));
+            assert!(wire_statusline(&path, INVOCATION).is_err());
+            assert!(restore_statusline(&path, None).is_err());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), input);
         }
     }
 
@@ -550,7 +520,7 @@ mod tests {
         if !create_symlink_or_skip(&second, &link) {
             return;
         }
-        wire_statusline_resolved(&resolved, INVOCATION).unwrap();
+        wire_statusline(&resolved, INVOCATION).unwrap();
 
         let first_json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&first).unwrap()).unwrap();
@@ -617,7 +587,7 @@ mod tests {
     }
 
     #[test]
-    fn wire_overwrites_existing_statusline() {
+    fn wire_refuses_existing_statusline() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
         write_settings(
@@ -625,10 +595,13 @@ mod tests {
             r#"{"statusLine":{"type":"command","command":"old-tool"}}"#,
         );
 
-        wire_statusline(&path, INVOCATION).unwrap();
+        assert!(matches!(
+            wire_statusline(&path, INVOCATION),
+            Err(StatuslineError::Occupied)
+        ));
 
         let v: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-        assert_eq!(v["statusLine"]["command"], INVOCATION);
+        assert_eq!(v["statusLine"]["command"], "old-tool");
     }
 
     #[test]
@@ -686,7 +659,7 @@ mod tests {
         if !create_symlink_or_skip(&second, &link) {
             return;
         }
-        unwire_statusline_resolved(&resolved).unwrap();
+        unwire_statusline(&resolved).unwrap();
 
         let first_json: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&first).unwrap()).unwrap();
@@ -780,7 +753,7 @@ mod tests {
         if !create_symlink_or_skip(&second, &link) {
             return;
         }
-        assert!(restore_statusline_resolved(&resolved, Some("saved-tool")).unwrap());
+        assert!(restore_statusline(&resolved, Some("saved-tool")).unwrap());
 
         assert_eq!(
             read_wire_status(&first).unwrap(),
@@ -816,7 +789,7 @@ mod tests {
         if !create_symlink_or_skip(&second, &link) {
             return;
         }
-        assert!(restore_statusline_resolved(&resolved, None).unwrap());
+        assert!(restore_statusline(&resolved, None).unwrap());
 
         assert_eq!(read_wire_status(&first).unwrap(), WireStatus::Unwired);
         assert_eq!(

@@ -49,13 +49,26 @@ pub enum Permissions {
 /// target has been replaced, because the new bytes are visible but the rename's
 /// crash durability could not be confirmed.
 pub fn atomic_write(path: &Path, bytes: &[u8], perms: Permissions) -> io::Result<()> {
-    atomic_write_with_parent_sync(path, bytes, perms, sync_parent_directory)
+    atomic_write_checked(path, bytes, perms, |_| Ok(()))
 }
 
-fn atomic_write_with_parent_sync(
+/// Run a caller's final validation against the resolved destination after syncing
+/// the temporary file, immediately before rename. External writers can still
+/// race between validation and rename.
+pub fn atomic_write_checked(
     path: &Path,
     bytes: &[u8],
     perms: Permissions,
+    check: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
+    atomic_write_with_checks(path, bytes, perms, check, sync_parent_directory)
+}
+
+fn atomic_write_with_checks(
+    path: &Path,
+    bytes: &[u8],
+    perms: Permissions,
+    check: impl FnOnce(&Path) -> io::Result<()>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
     let resolved_path = resolve_write_target(path)?;
@@ -81,7 +94,8 @@ fn atomic_write_with_parent_sync(
         // fsync before rename: a crash/power-loss between write and rename
         // cannot lose the bytes or the copied mode.
         f.sync_all()?;
-        Ok(())
+        drop(f);
+        check(path)
     })();
     if let Err(e) = write_result {
         let _ = fs::remove_file(&tmp);
@@ -296,13 +310,31 @@ mod tests {
     }
 
     #[test]
+    fn rejected_pre_rename_check_preserves_external_edit_and_cleans_temp() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        fs::write(&path, b"original").unwrap();
+        let result = atomic_write_checked(&path, b"mine", Permissions::Default, |target| {
+            fs::write(target, b"external")?;
+            Err(io::Error::other("changed"))
+        });
+        assert_eq!(result.unwrap_err().to_string(), "changed");
+        assert_eq!(fs::read(&path).unwrap(), b"external");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
     fn post_rename_sync_error_is_returned_with_new_bytes_visible() {
         let dir = tempdir().unwrap();
         let p = dir.path().join("f.json");
         fs::write(&p, b"old").unwrap();
-        let error = atomic_write_with_parent_sync(&p, b"new", Permissions::Default, |_| {
-            Err(io::Error::other("injected parent sync failure"))
-        })
+        let error = atomic_write_with_checks(
+            &p,
+            b"new",
+            Permissions::Default,
+            |_| Ok(()),
+            |_| Err(io::Error::other("injected parent sync failure")),
+        )
         .unwrap_err();
         assert_eq!(error.to_string(), "injected parent sync failure");
         assert_eq!(fs::read(&p).unwrap(), b"new");

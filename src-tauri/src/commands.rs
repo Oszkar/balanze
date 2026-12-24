@@ -23,8 +23,8 @@
 //! `to_string()`.
 
 use claude_statusline::{
-    RestoreOutcome, STATUSLINE_INVOCATION, WireStatus, default_settings_path, locate_settings_path,
-    read_wire_status, replace_statusline_with_backup, restore_statusline_from_backup,
+    RestoreOutcome, STATUSLINE_INVOCATION, WireStatus, read_wire_status,
+    replace_statusline_with_backup, restore_statusline_from_backup, settings_path_or_default,
     unwire_statusline, wire_statusline,
 };
 use settings::{Settings, SettingsPatch};
@@ -448,7 +448,7 @@ pub struct StatuslineWire {
 #[tauri::command]
 pub async fn get_statusline_status() -> Result<StatuslineWire, String> {
     run_blocking(|| {
-        let path = locate_settings_path().unwrap_or_else(|_| default_settings_path());
+        let path = settings_path_or_default().map_err(|e| e.to_string())?;
         let status = read_wire_status(&path).map_err(|e| e.to_string())?;
         let replaced_command = settings::load()
             .ok()
@@ -482,7 +482,7 @@ pub async fn get_statusline_status() -> Result<StatuslineWire, String> {
 #[tauri::command]
 pub async fn replace_statusline() -> Result<(), String> {
     run_blocking(|| {
-        let path = locate_settings_path().unwrap_or_else(|_| default_settings_path());
+        let path = settings_path_or_default().map_err(|e| e.to_string())?;
         replace_statusline_with_backup(&path, STATUSLINE_INVOCATION)
             .map_err(|error| error.to_string())?;
         Ok(())
@@ -498,7 +498,7 @@ pub async fn replace_statusline() -> Result<(), String> {
 #[tauri::command]
 pub async fn restore_statusline() -> Result<(), String> {
     run_blocking(|| {
-        let path = locate_settings_path().unwrap_or_else(|_| default_settings_path());
+        let path = settings_path_or_default().map_err(|e| e.to_string())?;
         match restore_statusline_from_backup(&path).map_err(|error| error.to_string())? {
             RestoreOutcome::Refused { .. } => Err(
                 "Claude Code's statusLine is set to another command; not overwriting it. Your backup is kept."
@@ -519,7 +519,7 @@ pub async fn restore_statusline() -> Result<(), String> {
 #[tauri::command]
 pub async fn set_statusline_wired(wired: bool) -> Result<(), String> {
     run_blocking(move || {
-        let path = locate_settings_path().unwrap_or_else(|_| default_settings_path());
+        let path = settings_path_or_default().map_err(|e| e.to_string())?;
         let status = read_wire_status(&path).map_err(|e| e.to_string())?;
         match plan_statusline_action(wired, &status) {
             StatuslineAction::Wire => {

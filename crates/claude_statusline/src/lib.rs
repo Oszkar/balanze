@@ -27,8 +27,9 @@ pub use parse::parse;
 pub use payload::{SCHEMA_VERSION, StatuslineFilePayload};
 pub use types::{RateLimits, RateWindow, StatuslineSnapshot};
 pub use wiring::{
-    NON_STRING_STATUSLINE_COMMAND, STATUSLINE_INVOCATION, WireStatus, default_settings_path,
-    locate_settings_path, read_wire_status, restore_statusline, unwire_statusline, wire_statusline,
+    STATUSLINE_INVOCATION, WireStatus, default_settings_path, locate_settings_path,
+    read_wire_status, restore_statusline, settings_path_or_default, unwire_statusline,
+    wire_statusline,
 };
 pub use workflow::{
     ReplaceOutcome, RestoreOutcome, StatuslineWorkflowError, replace_statusline_with_backup,

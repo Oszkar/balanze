@@ -9,10 +9,7 @@ use std::io::Write;
 /// displaced via a replace (or unwire if none was stored), then clear the
 /// backup. Does NOT read stdin - distinct from the frozen render contract.
 pub(crate) fn cmd_statusline_restore() -> Result<()> {
-    let path = match claude_statusline::locate_settings_path() {
-        Ok(p) => p,
-        Err(_) => claude_statusline::default_settings_path(),
-    };
+    let path = claude_statusline::settings_path_or_default()?;
     match claude_statusline::restore_statusline_from_backup(&path)? {
         claude_statusline::RestoreOutcome::Restored(command) => {
             println!("Restored the previous statusLine command: {command}")

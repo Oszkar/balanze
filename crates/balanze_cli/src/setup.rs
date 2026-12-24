@@ -341,15 +341,18 @@ fn prompt_for_openai_key() -> Result<String> {
 
 fn setup_statusline() {
     use claude_statusline::{
-        STATUSLINE_INVOCATION, WireStatus, default_settings_path, locate_settings_path,
-        read_wire_status, replace_statusline_with_backup, wire_statusline,
+        STATUSLINE_INVOCATION, WireStatus, read_wire_status, replace_statusline_with_backup,
+        settings_path_or_default, wire_statusline,
     };
     // Shared const so the CLI and the desktop Settings UI can't drift.
     let invocation = STATUSLINE_INVOCATION;
 
-    let path = match locate_settings_path() {
+    let path = match settings_path_or_default() {
         Ok(p) => p,
-        Err(_) => default_settings_path(),
+        Err(e) => {
+            eprintln!("  Could not locate Claude settings ({e}).");
+            return;
+        }
     };
     match read_wire_status(&path) {
         Ok(WireStatus::WiredToBalanze) => {
@@ -362,17 +365,9 @@ fn setup_statusline() {
         Ok(WireStatus::OccupiedBy(cmd)) => {
             eprintln!("  ○ Claude Code statusLine is set to a different command:");
             eprintln!("      {cmd}");
-            if cmd == claude_statusline::NON_STRING_STATUSLINE_COMMAND {
-                eprint!(
-                    "  Replace it with Balanze's? This stanza has no string command to back up \
-                     and cannot be restored automatically. [y/N]: "
-                );
-            } else {
-                eprint!(
-                    "  Replace it with Balanze's? Your command is backed up and restorable \
-                     anytime with `balanze-cli statusline restore`. [y/N]: "
-                );
-            }
+            eprint!(
+                "  Replace it with Balanze's? Restore your command with `balanze-cli statusline restore`. [y/N]: "
+            );
             let _ = std::io::Write::flush(&mut std::io::stderr());
             let mut answer = String::new();
             let _ = std::io::stdin().read_line(&mut answer);
@@ -380,10 +375,6 @@ fn setup_statusline() {
                 match replace_statusline_with_backup(&path, invocation) {
                     Ok(claude_statusline::ReplaceOutcome::Replaced { .. }) => eprintln!(
                         "  ✓ Replaced. Restore anytime with `balanze-cli statusline restore`. \
-                         Restart Claude Code to apply."
-                    ),
-                    Ok(claude_statusline::ReplaceOutcome::ReplacedWithoutBackup) => eprintln!(
-                        "  ✓ Replaced the non-command statusLine without a restorable backup. \
                          Restart Claude Code to apply."
                     ),
                     Ok(claude_statusline::ReplaceOutcome::Wired) => eprintln!(
