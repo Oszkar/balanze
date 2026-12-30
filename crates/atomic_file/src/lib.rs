@@ -61,7 +61,48 @@ pub fn atomic_write_checked(
     perms: Permissions,
     check: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<()> {
-    atomic_write_with_checks(path, bytes, perms, check, sync_parent_directory)
+    let target = resolve_write_target(path)?;
+    atomic_write_with_checks(&target, bytes, perms, check, sync_parent_directory)?.require_sync()
+}
+
+/// Outcome after rename. An outer I/O error indicates publication failed.
+#[derive(Debug)]
+#[must_use]
+pub enum Publication {
+    Complete,
+    ParentSyncFailed(io::Error),
+}
+
+impl Publication {
+    pub fn require_sync(self) -> io::Result<()> {
+        match self {
+            Self::Complete => Ok(()),
+            Self::ParentSyncFailed(error) => Err(error),
+        }
+    }
+}
+
+/// Publish to the path previously selected by a locked read-modify-write
+/// transaction. Following a new symlink here would write outside its lock.
+pub fn atomic_write_resolved(
+    path: &Path,
+    bytes: &[u8],
+    perms: Permissions,
+) -> io::Result<Publication> {
+    atomic_write_with_checks(
+        path,
+        bytes,
+        perms,
+        |target| {
+            if target.is_symlink() {
+                return Err(io::Error::other(
+                    "the resolved write target became a symlink",
+                ));
+            }
+            Ok(())
+        },
+        sync_parent_directory,
+    )
 }
 
 fn atomic_write_with_checks(
@@ -70,9 +111,7 @@ fn atomic_write_with_checks(
     perms: Permissions,
     check: impl FnOnce(&Path) -> io::Result<()>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
-) -> io::Result<()> {
-    let resolved_path = resolve_write_target(path)?;
-    let path = resolved_path.as_path();
+) -> io::Result<Publication> {
     let parent = resolve_parent(path);
     let tmp = parent.join(tmp_name(path));
 
@@ -110,7 +149,10 @@ fn atomic_write_with_checks(
     // The rename has committed at this point. Propagate a Unix directory-sync
     // failure so callers are never told the durable sequence completed when it
     // did not. The target still contains the new bytes, as documented above.
-    sync_parent(parent)
+    Ok(match sync_parent(parent) {
+        Ok(()) => Publication::Complete,
+        Err(error) => Publication::ParentSyncFailed(error),
+    })
 }
 
 #[cfg(unix)]
@@ -335,8 +377,12 @@ mod tests {
             |_| Ok(()),
             |_| Err(io::Error::other("injected parent sync failure")),
         )
-        .unwrap_err();
-        assert_eq!(error.to_string(), "injected parent sync failure");
+        .unwrap();
+        assert!(matches!(error, Publication::ParentSyncFailed(_)));
+        assert_eq!(
+            error.require_sync().unwrap_err().to_string(),
+            "injected parent sync failure"
+        );
         assert_eq!(fs::read(&p).unwrap(), b"new");
     }
 

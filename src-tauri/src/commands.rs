@@ -155,11 +155,9 @@ pub async fn set_settings(
     reload: State<'_, WatcherReload>,
 ) -> Result<Settings, String> {
     commit_settings_live(&reload, false, move || {
-        settings::update(|current| {
-            patch.apply(current);
-            Ok::<(), settings::SettingsError>(())
-        })
-        .map_err(|e| e.to_string())
+        let mut transaction = settings::begin_update().map_err(|e| e.to_string())?;
+        patch.apply(transaction.settings_mut());
+        transaction.commit_for_live().map_err(|e| e.to_string())
     })
     .await
 }
@@ -188,7 +186,7 @@ pub async fn set_api_key(
         let mut transaction = settings::begin_update().map_err(|e| e.to_string())?;
         keychain::set(keychain::keys::OPENAI_API_KEY, &key).map_err(|e| e.to_string())?;
         transaction.settings_mut().providers.openai_enabled = true;
-        transaction.commit().map_err(|e| {
+        transaction.commit_for_live().map_err(|e| {
             format!(
                 "OpenAI key was saved to the keychain, but enabling the provider failed ({e}); retry after fixing settings.json"
             )
@@ -267,7 +265,7 @@ pub async fn clear_api_key(
         let mut transaction = settings::begin_update().map_err(|e| e.to_string())?;
         keychain::delete(keychain::keys::OPENAI_API_KEY).map_err(|e| e.to_string())?;
         transaction.settings_mut().providers.openai_enabled = false;
-        transaction.commit().map_err(|e| {
+        transaction.commit_for_live().map_err(|e| {
             format!(
                 "OpenAI key was removed from the keychain, but disabling the provider failed ({e}); retry after fixing settings.json"
             )
@@ -346,7 +344,7 @@ async fn commit_settings_live<F>(
     persist: F,
 ) -> Result<Settings, String>
 where
-    F: FnOnce() -> Result<Settings, String> + Send + 'static,
+    F: FnOnce() -> Result<(Settings, Option<std::io::Error>), String> + Send + 'static,
 {
     commit_settings_live_with_timeouts(
         reload,
@@ -366,7 +364,7 @@ async fn commit_settings_live_with_timeouts<F>(
     transition_timeout: std::time::Duration,
 ) -> Result<Settings, String>
 where
-    F: FnOnce() -> Result<Settings, String> + Send + 'static,
+    F: FnOnce() -> Result<(Settings, Option<std::io::Error>), String> + Send + 'static,
 {
     // Give up BEFORE the persist step: a contender that timed out here has
     // written nothing, so the disk order it would have joined is unaffected.
@@ -376,14 +374,22 @@ where
             "another settings change is still in progress (on macOS, an unanswered keychain prompt can hold one open); try again"
                 .to_string()
         })?;
-    let settings = run_blocking(persist).await?;
-    apply_settings_live_with_timeout(
+    let (settings, sync_error) = run_blocking(persist).await?;
+    let live = apply_settings_live_with_timeout(
         reload,
         settings.clone(),
         restart_watchers,
         transition_timeout,
     )
-    .await?;
+    .await;
+    if let Some(error) = sync_error {
+        tracing::warn!(%error, "settings published but parent sync failed");
+        return Err(match live {
+            Ok(()) => "Settings applied, but crash durability could not be confirmed.".into(),
+            Err(reason) => format!("{reason} Crash durability could not be confirmed."),
+        });
+    }
+    live?;
     Ok(settings)
 }
 
@@ -413,7 +419,10 @@ async fn apply_settings_live_with_timeout(
             .map_err(|_| "watcher settings supervisor dropped the transition".to_string())?
     })
     .await
-    .map_err(|_| "watcher settings transition timed out".to_string())?
+    .map_err(|_| {
+        "Settings saved, but live application is unconfirmed because the transition timed out."
+            .to_string()
+    })?
 }
 
 /// Validate + normalize an inbound API key before it touches the keychain.
@@ -450,28 +459,36 @@ pub async fn get_statusline_status() -> Result<StatuslineWire, String> {
     run_blocking(|| {
         let path = settings_path_or_default().map_err(|e| e.to_string())?;
         let status = read_wire_status(&path).map_err(|e| e.to_string())?;
-        let replaced_command = settings::load()
-            .ok()
-            .and_then(|s| s.statusline.replaced_command);
-        Ok(match status {
-            WireStatus::WiredToBalanze => StatuslineWire {
-                status: "wired",
-                command: None,
-                replaced_command,
-            },
-            WireStatus::Unwired => StatuslineWire {
-                status: "unwired",
-                command: None,
-                replaced_command,
-            },
-            WireStatus::OccupiedBy(cmd) => StatuslineWire {
-                status: "occupied",
-                command: Some(cmd),
-                replaced_command,
-            },
-        })
+        statusline_wire(status, settings::load())
     })
     .await
+}
+
+fn statusline_wire(
+    status: WireStatus,
+    loaded: Result<Settings, settings::SettingsError>,
+) -> Result<StatuslineWire, String> {
+    let replaced_command = loaded
+        .map_err(|e| format!("Could not determine whether a status line backup exists: {e}"))?
+        .statusline
+        .replaced_command;
+    Ok(match status {
+        WireStatus::WiredToBalanze => StatuslineWire {
+            status: "wired",
+            command: None,
+            replaced_command,
+        },
+        WireStatus::Unwired => StatuslineWire {
+            status: "unwired",
+            command: None,
+            replaced_command,
+        },
+        WireStatus::OccupiedBy(cmd) => StatuslineWire {
+            status: "occupied",
+            command: Some(cmd),
+            replaced_command,
+        },
+    })
 }
 
 /// Replace a foreign `statusLine.command` with Balanze's, backing the foreign
@@ -641,16 +658,24 @@ mod tests {
         assert_ne!(runtime_thread, worker_thread);
     }
 
+    #[test]
+    fn statusline_backup_read_failure_reaches_the_settings_view() {
+        let error = settings::SettingsError::Malformed {
+            path: "settings.json".into(),
+            reason: "invalid JSON".into(),
+        };
+        let result = super::statusline_wire(super::WireStatus::WiredToBalanze, Err(error));
+        let message = result
+            .err()
+            .expect("unreadable backup must reject status query");
+        assert!(message.contains("whether a status line backup exists"));
+        assert!(message.contains("invalid JSON"));
+    }
+
     #[tokio::test]
     async fn settings_transition_ack_has_a_bounded_wait() {
         let (tx, mut rx) = tokio::sync::mpsc::channel(1);
         let reload = WatcherReload::new(tx);
-        let transition = tokio::spawn(async move {
-            let pending = rx.recv().await.expect("transition sent");
-            let _keep_ack_open = pending.applied;
-            std::future::pending::<()>().await;
-        });
-
         let result = apply_settings_live_with_timeout(
             &reload,
             settings::Settings::default(),
@@ -659,9 +684,66 @@ mod tests {
         )
         .await;
 
-        assert_eq!(result.unwrap_err(), "watcher settings transition timed out");
+        assert_eq!(
+            result.unwrap_err(),
+            "Settings saved, but live application is unconfirmed because the transition timed out."
+        );
         assert_eq!(SETTINGS_TRANSITION_TIMEOUT.as_secs(), 15);
-        transition.abort();
+        let queued = rx.try_recv().expect("transition queued before timeout");
+        assert!(
+            queued.applied.send(Ok(())).is_err(),
+            "late acknowledgement has no waiting caller"
+        );
+    }
+
+    #[tokio::test]
+    async fn transition_timeout_can_leave_the_transition_unsent() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let permit = tx.reserve().await.unwrap();
+        let reload = WatcherReload::new(tx.clone());
+        let error = apply_settings_live_with_timeout(
+            &reload,
+            settings::Settings::default(),
+            false,
+            std::time::Duration::from_millis(10),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.contains("Settings saved, but live application is unconfirmed"));
+        drop(permit);
+        assert!(matches!(
+            rx.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+        ));
+    }
+
+    #[tokio::test]
+    async fn published_settings_are_applied_before_reporting_sync_failure() {
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let reload = WatcherReload::new(tx);
+        let updated = settings::Settings {
+            oauth_poll_interval_secs: 900,
+            ..Default::default()
+        };
+        let expected = updated.clone();
+        let supervisor = tokio::spawn(async move {
+            let transition = rx.recv().await.unwrap();
+            assert_eq!(transition.settings, expected);
+            transition.applied.send(Ok(())).unwrap();
+        });
+        let error = super::commit_settings_live(&reload, false, move || {
+            Ok((
+                updated,
+                Some(std::io::Error::other("injected parent sync failure")),
+            ))
+        })
+        .await
+        .unwrap_err();
+        assert_eq!(
+            error,
+            "Settings applied, but crash durability could not be confirmed."
+        );
+        supervisor.await.unwrap();
     }
 
     #[tokio::test]
@@ -686,7 +768,7 @@ mod tests {
         });
         let result = super::commit_settings_live(&reload, true, move || {
             committed.store(true, Ordering::SeqCst);
-            Ok(settings::Settings::default())
+            Ok((settings::Settings::default(), None))
         })
         .await;
         assert_eq!(result.unwrap_err(), "live apply failed");
@@ -715,7 +797,7 @@ mod tests {
             false,
             move || {
                 persisted_in_contender.store(true, Ordering::SeqCst);
-                Ok(settings::Settings::default())
+                Ok((settings::Settings::default(), None))
             },
             std::time::Duration::from_millis(10),
             SETTINGS_TRANSITION_TIMEOUT,
@@ -783,7 +865,7 @@ mod tests {
         let first_command = tokio::spawn(async move {
             super::commit_settings_live(&first_reload, false, move || {
                 first_log.lock().unwrap().push("persist-1".to_string());
-                Ok(settings_with(1))
+                Ok((settings_with(1), None))
             })
             .await
         });
@@ -796,7 +878,7 @@ mod tests {
         let second_command = tokio::spawn(async move {
             super::commit_settings_live(&second_reload, false, move || {
                 second_log.lock().unwrap().push("persist-2".to_string());
-                Ok(settings_with(2))
+                Ok((settings_with(2), None))
             })
             .await
         });

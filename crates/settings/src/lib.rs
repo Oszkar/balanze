@@ -213,6 +213,9 @@ pub enum SettingsError {
     )]
     UnsupportedVersion { version: u32 },
 
+    #[error("settings were published but crash durability could not be confirmed: {0}")]
+    PublishedSyncFailed(std::io::Error),
+
     #[error("timed out after {timeout_ms} ms waiting for settings lock at {path:?}")]
     LockTimeout { path: PathBuf, timeout_ms: u128 },
 }
@@ -450,6 +453,15 @@ impl SettingsTransaction {
         save_to_unlocked(&self.settings, &self.path)
     }
 
+    /// Live callers still need the published settings when parent sync fails.
+    pub fn commit_for_live(self) -> Result<(Settings, Option<std::io::Error>), SettingsError> {
+        match self.publish() {
+            Ok(()) => Ok((self.settings, None)),
+            Err(SettingsError::PublishedSyncFailed(error)) => Ok((self.settings, Some(error))),
+            Err(error) => Err(error),
+        }
+    }
+
     /// Publish and return the exact committed value. The lock is released before
     /// the caller receives the value because the transaction is consumed.
     pub fn commit(self) -> Result<Settings, SettingsError> {
@@ -473,10 +485,10 @@ fn begin_update_at_with_timeout(
     path: &Path,
     timeout: Duration,
 ) -> Result<SettingsTransaction, SettingsError> {
-    let lock_file = acquire_settings_lock(path, timeout)?;
-    let settings = load_for_update_from(path)?;
+    let (path, lock_file) = lock_write_target(path, timeout)?;
+    let settings = load_for_update_from(&path)?;
     Ok(SettingsTransaction {
-        path: path.to_path_buf(),
+        path,
         settings,
         _lock_file: lock_file,
     })
@@ -508,14 +520,18 @@ where
     Ok(transaction.commit()?)
 }
 
-fn acquire_settings_lock(path: &Path, timeout: Duration) -> Result<File, SettingsError> {
-    let parent = atomic_file::resolve_parent(path);
+fn lock_write_target(path: &Path, timeout: Duration) -> Result<(PathBuf, File), SettingsError> {
+    let path = atomic_file::resolve_write_target(path).map_err(|source| SettingsError::Io {
+        path: path.to_owned(),
+        source,
+    })?;
+    let parent = atomic_file::resolve_parent(&path);
     fs::create_dir_all(parent).map_err(|source| SettingsError::Io {
         path: parent.to_path_buf(),
         source,
     })?;
 
-    let lock_path = settings_lock_path(path);
+    let lock_path = settings_lock_path(&path);
     let lock_file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -530,7 +546,7 @@ fn acquire_settings_lock(path: &Path, timeout: Duration) -> Result<File, Setting
     let started = Instant::now();
     loop {
         match lock_file.try_lock() {
-            Ok(()) => return Ok(lock_file),
+            Ok(()) => return Ok((path, lock_file)),
             Err(TryLockError::WouldBlock) => {
                 let elapsed = started.elapsed();
                 if elapsed >= timeout {
@@ -594,8 +610,8 @@ pub fn normalize_on_disk() -> Result<bool, SettingsError> {
 /// A file that fails to parse as JSON is malformed and returns `Err(Malformed)`
 /// without writing anything, so a corrupt file is never overwritten.
 pub fn normalize_on_disk_at(path: &Path) -> Result<bool, SettingsError> {
-    let _lock_file = acquire_settings_lock(path, SETTINGS_LOCK_TIMEOUT)?;
-    let bytes = match fs::read(path) {
+    let (target, _lock_file) = lock_write_target(path, SETTINGS_LOCK_TIMEOUT)?;
+    let bytes = match fs::read(&target) {
         Ok(b) => b,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             debug!(path = %path.display(), "settings: normalize_on_disk found no file, nothing to do");
@@ -642,7 +658,7 @@ pub fn normalize_on_disk_at(path: &Path) -> Result<bool, SettingsError> {
         path: path.to_path_buf(),
         reason: format!("serialization failed: {e}"),
     })?;
-    write_json_atomic(path, &out)?;
+    write_json_atomic(&target, &out)?;
     debug!(
         path = %path.display(),
         from = version,
@@ -675,12 +691,13 @@ fn write_json_atomic(path: &Path, bytes: &[u8]) -> Result<(), SettingsError> {
         path: parent.to_path_buf(),
         source: e,
     })?;
-    atomic_file::atomic_write(path, bytes, atomic_file::Permissions::Default).map_err(|source| {
-        SettingsError::Io {
+    atomic_file::atomic_write_resolved(path, bytes, atomic_file::Permissions::Default)
+        .map_err(|source| SettingsError::Io {
             path: path.to_path_buf(),
             source,
-        }
-    })
+        })?
+        .require_sync()
+        .map_err(SettingsError::PublishedSyncFailed)
 }
 
 #[cfg(test)]
@@ -1485,6 +1502,39 @@ mod tests {
         let committed = load_from(&path).unwrap();
         assert!(!committed.providers.anthropic_enabled);
         assert!(!committed.providers.codex_enabled);
+    }
+
+    #[test]
+    fn symlink_and_target_serialize_field_updates() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("settings.json");
+        let alias = dir.path().join("linked.json");
+        save_to(&Settings::default(), &target).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target, &alias).unwrap();
+        #[cfg(windows)]
+        match std::os::windows::fs::symlink_file(&target, &alias) {
+            Ok(()) => {}
+            Err(e) if e.raw_os_error() == Some(1314) => return,
+            Err(e) => panic!("creating test symlink: {e}"),
+        }
+        let mut first = begin_update_at(&alias).unwrap();
+        let mut second = spawn_process_helper(dir.path(), "timeout");
+        assert!(second.wait().unwrap().success());
+        assert_eq!(
+            fs::read_to_string(dir.path().join("timeout-result")).unwrap(),
+            "timeout"
+        );
+        let mut writer = spawn_process_helper(dir.path(), "write-second");
+        wait_for_test_file(&dir.path().join("second-started"));
+        first.settings_mut().providers.anthropic_enabled = false;
+        first.commit().unwrap();
+        assert!(writer.wait().unwrap().success());
+        let settings = load_from(&alias).unwrap();
+        assert!(!settings.providers.anthropic_enabled && !settings.providers.codex_enabled);
+        normalize_on_disk_at(&alias).unwrap();
+        assert!(alias.is_symlink());
+        assert!(!settings_lock_path(&alias).exists());
     }
 
     #[test]
