@@ -129,7 +129,8 @@
       status = 'OpenAI key saved.';
       await load();
     } catch (e) {
-      status = `Save failed: ${e}`;
+      await load();
+      status = String(e);
     }
   }
 
@@ -195,7 +196,8 @@
       status = 'OpenAI key removed.';
       await load();
     } catch (e) {
-      status = `Remove failed: ${e}`;
+      await load();
+      status = String(e);
     } finally {
       busy = false;
     }
@@ -219,7 +221,7 @@
     try {
       settings = await setSettings(patch);
     } catch (e) {
-      status = `Save failed: ${e}`;
+      status = String(e);
       try {
         // Persistence precedes live application, so rejection does not prove
         // the previous value is still on disk.
@@ -443,6 +445,9 @@
       </label>
     </div>
   {:else if status}
+    {#if wireError}
+      <div class="hint" role="status">{wireError}</div>
+    {/if}
     <button type="button" disabled={busy} onclick={reloadSettings}>Reload settings</button>
   {:else}
     <div class="loading">Loading settings...</div>
