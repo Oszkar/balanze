@@ -39,7 +39,7 @@ window = { path = "../window" }
 
 # Setup-wizard masked input. Tiny, widely-used crate (cross-platform tty
 # detection + termios/console manipulation). Used only by `balanze-cli setup`.
-rpassword = "7"
+rpassword = "8"
 
 # Stateless `export` writes CSV to stdout / a file. Pure-Rust, no system libs
 # (keeps the CLI's zero-syslib promise); cleared by `cargo deny` for license +
