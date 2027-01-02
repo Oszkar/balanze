@@ -171,6 +171,16 @@ bun run tauri build              # produces MSI/NSIS on Win, DMG/app on Mac
 
 Hot-reload: `bun run tauri dev` hot-reloads the Svelte frontend on save. The Rust backend does **not** - restart manually. For tight Rust iteration use `cargo watch -x 'check --workspace'` in a side terminal.
 
+### Code lookup with gbrain (optional, local)
+
+If the `gbrain` CLI is installed and this repo is indexed, use it where it beats grep:
+
+- What calls this, or what would a change affect: `gbrain code-callers <symbol>` / `gbrain code-callees <symbol>`
+- Finding code when you don't know its name: `gbrain search "<terms>"`
+- Why something was designed this way: `gbrain search "<terms>" --source gstack-artifacts-oszka`
+
+Use grep for exact strings, regex and file globs. Use the CLI for call-graph lookups; the MCP versions can be blocked for agents. `.gbrain-source` selects this repo's index; a worktree without that file needs `--source <id>` (see `gbrain sources list`). The index can lag or reflect another branch, so confirm against the actual files before editing. If gbrain is unavailable, carry on without it.
+
 ## 6. Validation Matrix
 
 Before claiming work is done:
