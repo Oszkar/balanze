@@ -1,6 +1,6 @@
 # Tray indicator native validation
 
-The implemented indicator behavior is described in the [user guide](../src/GUIDE.md#tray-indicators) and [architecture](../ARCHITECTURE.md#tray-presentation-settings). This checklist tracks the remaining native validation for the unreleased tray changes.
+The implemented indicator behavior is described in the [user guide](../src/GUIDE.md#tray-indicators) and [architecture](../ARCHITECTURE.md#tray-presentation-settings). This checklist tracks the remaining native validation for the tray changes in v0.6.0.
 
 The maintainer confirmed that the macOS behavior works well. On Windows, the maintainer tested an installed build from current source and found the indicators small but legible at the current display scale. Each separate icon needed to be pinned individually. Switching to highest-utilization mode removed one icon as expected, and hiding a provider removed its corresponding icon.
 
@@ -15,4 +15,4 @@ For remaining Windows validation, check the installed build or run `bun run taur
 - Check tooltips identify the correct product, selected window, utilization, and stale/error state.
 - Check each item remains identifiable if Windows reorders it or places it in the overflow area.
 
-Cross-surface parity coverage is tracked in [#263](https://github.com/Oszkar/balanze/issues/263).
+Cross-surface parity is covered by the shared alert scenarios in `tests/fixtures/alert-parity.csv` ([#263](https://github.com/Oszkar/balanze/issues/263)).

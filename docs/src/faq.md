@@ -19,7 +19,7 @@ Balanze names each situation instead of blanking a cell.
 
 ## The tray icon is missing, duplicated, or flickering
 
-In [builds with tray preferences](GUIDE.md#tray-indicators), two icons are expected when both providers are visible. Select **Settings > Tray appearance > One combined icon** for a single indicator. Version 0.5.4 has one indicator.
+With [separate tray indicators](GUIDE.md#tray-indicators), the default, two icons are expected when both providers are visible. Select **Settings > Tray appearance > One combined icon** for a single indicator. Versions before 0.6.0 have one indicator.
 
 For an unexpectedly missing or duplicated indicator, first check the Windows hidden-icons area or whether the macOS menu bar is crowded. If the icon is still missing, duplicated, or repeatedly flickering, please [file an issue](https://github.com/Oszkar/balanze/issues/new) with your OS version and the desktop app version. The separately installed CLI can have a different version.
 

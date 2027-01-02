@@ -56,7 +56,7 @@ Choose **Details** for per-provider cards and individual Claude windows. **Compa
 
 ## Tray indicators
 
-Version 0.5.4 has one indicator. Builds from `main` include the following options under **Settings > Tray appearance**.
+Choose how the tray shows usage under **Settings > Tray appearance**. Versions before 0.6.0 have one indicator without these options.
 
 - **Tray icons** defaults to **One per provider**. Select **One combined icon** to show the higher of the two selected percentages. Disabling Codex hides its separate icon.
 - **Quota window** defaults to **Highest utilization**. Choose 5-hour or weekly to track that window for both providers. If a provider lacks the selected window, its quota appears unavailable.
