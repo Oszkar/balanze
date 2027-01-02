@@ -31,9 +31,9 @@ In scope:
 
 Out of scope:
 
-- Vulnerabilities in dependencies (`tauri`, `reqwest`, `keyring`, `tracing`, etc.) - please report those upstream. If you find one with Balanze-specific impact, do flag it here too.
-- Issues that require an attacker who already has read access to the user's filesystem (they already have everything Balanze touches).
-- Denial-of-service against the Balanze CLI itself (it's a single-shot, user-invoked tool; restart fixes it).
+- Vulnerabilities in dependencies (`tauri`, `reqwest`, `keyring-core`, `tracing`, etc.) - please report those upstream. If you find one with Balanze-specific impact, do flag it here too.
+- Issues that require an attacker who already has read access to the user's filesystem.
+- Denial-of-service against the Balanze CLI itself.
 - Anthropic / OpenAI API account-takeover concerns that aren't Balanze-specific - report those to the provider.
 
 ## What "responsible" looks like for this project

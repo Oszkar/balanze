@@ -4,22 +4,14 @@
 
 # Balanze
 
-Balanze is a local-first tray utility that consolidates personal AI usage into one normalized view: Anthropic subscription quota, OpenAI Codex quota, real OpenAI API spend, and an estimate of what your Claude Code usage would cost at API prices.
-
-Everything in the headline view is **measured reality only** - a server-reported quota percentage or a real billed dollar amount - so a column never mixes kinds of numbers.
-
-|               | Quota %                              | API $ (real billed)                                 |
-|---------------|--------------------------------------|-----------------------------------------------------|
-| **Anthropic** | Fresh statusline quota, OAuth fallback (5h / 7-day / per-model) | `extra_usage` overage if you enabled it, else *n/a* |
-| **OpenAI**    | Codex CLI rate-limit % (5h / weekly) | real billed spend (Admin Costs API)                 |
-
-The current-month Claude list-price figure is deliberately **not** in that grid. It sits outside as a separate *Subscription leverage* insight, so a counterfactual estimate can never be mistaken for billed spend.
+Track Claude and Codex quota, reset times, and billed charges in your system tray, terminal, or Claude Code statusline. Balanze reads local session files and can query Anthropic and OpenAI directly. You can track Codex quota without an OpenAI Admin key.
 
 ## Get Balanze
 
-**Desktop tray app** - Windows 11 (x64) and macOS 15+ (Apple Silicon). Download and run it; no Rust toolchain needed. See [Install](install.md).
+- [Desktop app](install.md) for Windows 11 x64 and Apple Silicon Macs running macOS 15 or later.
+- [Standalone CLI](install.md#command-line-tool) for Windows, macOS, and Linux. Install it for terminal use or the Claude Code statusline.
 
-**Command line** - Windows, macOS, and Linux. `balanze-cli` is the full view in your terminal, the Claude Code statusline backend, and the entire Linux story. See [Install](install.md#command-line-tool).
+Already installed? See [Updating](install.md#updating) or [Uninstalling](install.md#uninstalling).
 
 ## Read next
 

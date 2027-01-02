@@ -1,12 +1,12 @@
 # CLI Reference
 
-`balanze-cli` is the headless surface and the reference composition the tray popover renders. It is a multi-command tool; bare `balanze-cli` with no subcommand defaults to `status`.
+Run `balanze-cli` with no arguments for `status`. The CLI works independently of the desktop app.
 
 Every command accepts the [global flags](#global-flags). Run `balanze-cli help`, or `--help` on any subcommand, for the same reference at the terminal.
 
 ## `status`
 
-The 4-quadrant compact status: Anthropic quota, OpenAI quota, and each provider's real billed API dollars, on a single screen. This is also what runs when you invoke `balanze-cli` with no subcommand at all. OpenAI Costs is shared with every other Balanze process through an exact 300-second gate; a recent failed or in-flight attempt can therefore defer that source instead of starting another request.
+Shows Claude and Codex quota, Claude extra usage, and OpenAI organization charges. OpenAI Costs is shared with every other Balanze process through an exact 300-second gate; a recent failed or in-flight attempt can therefore defer that source instead of starting another request.
 
 Status works without a running desktop app or watch process. It reads Claude's local statusline snapshot and prefers its quota when fresh (up to 15 minutes old and not future-dated), falling back to OAuth. Both compact and `--sections` output identify the selected quota source. OAuth is still fetched when enabled because it supplies billed extra usage; a usable quota fallback does not hide an OAuth failure. An absent Claude projects directory and missing OAuth credentials are neutral, and missing statusline files simply allow fallback. Actual statusline read/freshness failures are included in `--strict` classification.
 
@@ -36,13 +36,13 @@ Without pay-as-you-go "Extra usage" enabled on claude.ai, the Anthropic API-$ ce
 
 `status --json` (and `watch --json`) currently emit schema version 3. Version 3 adds the nullable `codex_quota.credits` object (`has_credits`, `unlimited`, and `balance` as whole credits, null when the provider reports none). Version 2 added the nullable `claude_oauth_unavailable: string | null` field so a consumer can distinguish "Claude Code not installed" from a cold start. All version 1 fields keep their existing names and types, but consumers that reject unknown schema versions must explicitly accept versions 2 and 3 before upgrading.
 
-Every money cell is tagged `{ value_micro_usd, source, confidence, details }` in i64 micro-USD - so a consumer can tell an estimate from real billed spend straight from the wire shape, without parsing labels. The full schema is documented in [`docs/ARCHITECTURE.md`](https://github.com/Oszkar/balanze/blob/main/docs/ARCHITECTURE.md).
+The `anthropic_api_cost`, `claude_oauth.extra_usage`, and `openai` objects include `value_micro_usd` (integer millionths of a US dollar), `source`, `confidence`, and `details`. Use `confidence` to distinguish estimates from billed amounts. See the [JSON contract](https://github.com/Oszkar/balanze/blob/main/docs/ARCHITECTURE.md#ipc-contract).
 
 ## `watch`
 
-Watch honors `--quiet` by suppressing the human display and shutdown message; explicit `--json` still streams data. `--no-color` and non-empty `NO_COLOR` disable TUI colors. Source failures do not stop watch: on Ctrl-C or `q`, its final snapshot uses the same exit classification as status (auth 3, network 4, other degraded state 5 only with `--strict`). Recovered errors do not affect the final exit code; fatal task failures exit 1. Any expired Codex window makes the rollout stale for display and strict classification. Cached values carry inline stale markers when their source fails.
+In a terminal, `watch` opens a live view. Press `r` to redraw the current snapshot. Press `q` or `Esc` to quit. When piped, it writes compact text summaries separated by `---`. Use `--json` for machine-readable output.
 
-A live view that keeps refreshing in place instead of printing once and exiting: a `ratatui` TUI when stdout is a TTY, or a streaming line-per-update format otherwise (for example when piped to a file or another process).
+Watch honors `--quiet` by suppressing the human display and shutdown message; explicit `--json` still streams data. `--no-color` and non-empty `NO_COLOR` disable TUI colors. Source failures do not stop watch: on Ctrl-C or `q`, its final snapshot uses the same exit classification as status (auth 3, network 4, other degraded state 5 only with `--strict`). Recovered errors do not affect the final exit code; fatal task failures exit 1. Any expired Codex window makes the rollout stale for display and strict classification. Cached values carry inline stale markers when their source fails.
 
 | Flag | Effect |
 |---|---|
@@ -58,7 +58,7 @@ Diagnoses each integration one at a time - Claude OAuth credential, Codex rollou
 
 ## `export`
 
-Exports usage history as CSV, re-derived statelessly on every run - nothing is persisted. Export reuses the complete-record JSONL reader over full history; its explicitly requested reads are independent of the status provider toggles. The output carries two provenance-segregated sections: Claude usage from the local JSONL (one row per day and model, with token counts plus a list-price *leverage* figure that is never money billed) and OpenAI current-month real billed spend per line item from the Admin Costs API. The OpenAI section needs a configured OpenAI key and either a reusable current-month full result in the shared 300-second gate or permission from that gate to make one network request; the Claude section does not.
+Builds a CSV from all available local Claude history and current-month OpenAI charges. Claude rows group token counts and list-price estimates by UTC day and model. OpenAI rows group billed charges by line item. Export runs independently of the status provider toggles. With a configured key, it can reuse a cached Costs result or request one subject to the shared five-minute limit.
 
 | Flag | Effect |
 |---|---|
@@ -79,9 +79,9 @@ Exports usage history as CSV, re-derived statelessly on every run - nothing is p
 
 A `partial` of `true` also prints a warning on stderr, and makes `export --strict` exit 5. Without `--strict` the export still succeeds with exit 0: the CSV carries the fact in the column, so a redirected export stays self-describing.
 
-### Exit codes
+### Export exit codes
 
-Export shares the [taxonomy below](#exit-codes). An OpenAI Costs failure is a provider response, so a rejected key exits **3** and an unreachable provider exits **4**. A Claude JSONL read failure is local I/O and exits **1**, even when its message mentions something connection-shaped.
+Export follows the [CLI exit codes](#exit-codes). A rejected OpenAI key exits **3** and an unreachable provider exits **4**. A Claude JSONL read failure is local I/O and exits **1**, even when its message mentions something connection-shaped.
 
 ## `completions`
 
@@ -101,28 +101,23 @@ Prompts for an OpenAI Admin key (masked input) and stores it in the OS keychain.
 
 ## `clear-openai-key`
 
-Removes the OpenAI key from the keychain. To rotate a key on Windows or macOS, clear it and then `set-openai-key` with the replacement.
+Removes the saved OpenAI key from the keychain and disables OpenAI billing in settings. To rotate a key on Windows or macOS, clear it and then `set-openai-key` with the replacement.
 
-Two things this does **not** do:
-
-- **It does not override `BALANZE_OPENAI_KEY`.** That variable takes precedence over the keychain, so if it is set, Balanze keeps calling the OpenAI API with it after the keychain entry is gone. Unset it as well to actually stop the calls or to change which key is used.
-- **It is not the rotation path on Linux**, where no OS credential store is wired and `set-openai-key` has nothing to save to. Change the environment variable instead.
+If you use `BALANZE_OPENAI_KEY`, change or unset it separately. It takes precedence over the keychain and is the only supported key source on Linux.
 
 ## `settings`
 
-Prints the current contents of `settings.json` - useful for confirming what the desktop app or a previous `setup` run actually wrote, or for scripting a diff before and after a change.
+Prints the loaded settings as JSON on stdout, including defaults for missing fields. The settings file path goes to stderr.
 
 ## `statusline`
 
-The Claude Code statusLine command. With no subcommand, this is the FROZEN stdin render contract that Claude Code itself invokes on every prompt render - its output format is a stable interface, not something to parse ad hoc. Wiring it into Claude Code's configuration happens through `setup` or the popover's settings panel, not by running `statusline` directly.
+Claude Code supplies session data on stdin and displays the rendered output. [Enable the statusline](GUIDE.md#the-claude-code-statusline) through `setup` or desktop Settings. The default layout includes the model, context usage, estimated session cost, and available Claude and Codex windows.
 
-It needs no credentials of its own. The default line carries live 5-hour and 7-day Claude subscription quota, an estimate of the current session's cost, and cross-provider signal in the form of both Codex rate-limit windows.
-
-Real OpenAI API spend is available as a `{openai_cost}` segment but is **off by default**, because it is an uncapped dollar figure with no rolling window - it reads oddly next to a line that is otherwise percent-of-window, and it is the only segment that can ask the shared OpenAI Costs gate for an API call. Adding it to your configured line switches the OpenAI leg on. During a deferred refresh, statusline can show the last headline with a stale marker; it does not need the full per-line-item result used by `export`.
+The optional `{openai_cost}` segment adds organization charges. It is off by default. When enabled, the statusline can reuse a recent snapshot or request costs through the shared five-minute limit. A stale marker identifies an older total during a deferred refresh.
 
 ### `statusline restore`
 
-Restores the foreign statusLine command that Balanze replaced when it was wired in - or unwires Balanze's own statusline if there was nothing to restore. Safe to run even if you are unsure whether Balanze ever replaced anything.
+Restores the previous command or removes Balanze's entry if there was no backup. If another command has since taken over, Balanze leaves it in place.
 
 ## `man`
 
@@ -148,31 +143,25 @@ These apply to every subcommand, including the bare default (`balanze-cli` with 
 
 ## Exit codes
 
-`main` classifies the outcome once, and `doctor` shares the same taxonomy. Codes 3 and 4 are reserved for failures a provider actually returned; a local file or OS error stays at 1 even when its wording resembles one.
+Use the exit code to distinguish authentication, network, and local errors.
 
 | Code | Meaning |
 |------|---------|
 | 0 | OK (a degraded source still exits 0 unless `--strict`) |
 | 1 | unexpected / other error |
 | 2 | usage error (bad flags / unknown subcommand; clap owns this) |
-| 3 | auth: credentials expired or rejected (re-run `claude login`, or refresh the OpenAI key) |
+| 3 | Authentication failed, or `doctor` found no usable data source. |
 | 4 | network: a provider was unreachable |
 | 5 | degraded: a source was stale or errored (only with `--strict`) |
 
-A provider you simply have not configured is **not** an auth failure and does not exit 3. Code 3 means a credential was found and the provider refused it, or it could not be read.
-
-`status` and `doctor` treat an absent credential differently under `--strict`, which matters if you script against them:
-
-- **`status`** classifies populated error slots and expired Codex windows, and an unconfigured provider populates none. It exits **0**, with or without `--strict`. Nothing about a provider you never set up can produce exit 5.
-- **`doctor`** reports the same situation as a warning, and `--strict` folds warnings into exit **5**.
-
-So `doctor --strict` is the one to use if you want a missing credential to fail a script; `status --strict` will not do it.
+An unconfigured provider is neutral for `status`, even with `--strict`. For `doctor`, a missing credential can produce a warning, which becomes exit **5** with `--strict` if there are no failures. If **no data source is usable**, `doctor` adds an authentication failure and can exit **3** even without `--strict`.
 
 ## Environment variables
 
 | Variable | Effect |
 |---|---|
 | `BALANZE_OPENAI_KEY` | An OpenAI Admin key. Takes precedence over the OS keychain on every platform, which makes it the escape hatch when a keychain is locked, and the only supported route on Linux. |
+| `CODEX_CONFIG_DIR` | Codex configuration root. Balanze looks for the `sessions` subdirectory inside it. |
 | `BALANZE_LOG` | Log verbosity, same syntax as `RUST_LOG` (for example `BALANZE_LOG=debug`). Applies to both the CLI and the desktop app. An invalid value warns and falls back to `info`. |
 | `NO_COLOR` | Honored alongside `--no-color`. |
 

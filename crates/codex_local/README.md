@@ -6,8 +6,7 @@ latest rate-limit quota snapshot.
 
 Fills the "Codex %" cell of Balanze's 4-quadrant matrix. Codex reports
 plan-dependent rolling windows (5-hour and/or weekly); the crate classifies them by
-duration and exposes `five_hour()` / `weekly()` / `worst_window()`. The
-tray and compact CLI read the worst window; other surfaces consume the available windows.
+duration and exposes `five_hour()` / `weekly()` / `worst_window()`. The compact CLI shows the most utilized window. The tray defaults to that selection and can also track a fixed 5-hour or weekly window.
 ChatGPT Pro 100 (`prolite`) supplies only a weekly account-wide window. Missing windows are never synthesized.
 
 ## Parsing rules
@@ -22,7 +21,7 @@ use codex_local::{read_codex_quota, ParseError};
 match read_codex_quota() {
     Ok(Some(snap)) => {
         // Both windows via snap.windows() / five_hour() / weekly();
-        // worst_window() is the "how close to a limit" figure the tray uses.
+        // worst_window() is the default tray selection.
         let w = snap.worst_window().expect("primary is always present");
         println!(
             "Codex: {:.1}% used ({:?} window), resets at {}",
@@ -30,9 +29,7 @@ match read_codex_quota() {
         );
     }
     Ok(None) => {
-        // Codex installed, scanned cleanly, just no quota data yet -
-        // session probably crashed before any `token_count` event fired.
-        println!("No Codex quota data in the latest session.");
+        println!("No quota data found in recent Codex sessions.");
     }
     Err(ParseError::FileMissing(_)) => {
         // Codex CLI not installed (sessions dir absent).
@@ -51,10 +48,7 @@ match read_codex_quota() {
 }
 ```
 
-- [`read_codex_quota`] is the one-stop entry point. Walks the default
-  sessions directory (or `CODEX_CONFIG_DIR` if set), finds the latest
-  `rollout-*.jsonl` by mtime, parses the most recent `token_count`
-  event_msg, returns `Option<CodexQuotaSnapshot>`.
+- `read_codex_quota` checks the newest rollout by modification time. If it has no usable quota, the reader tries up to 32 older files, newest first. A read or schema error stops the search. `Ok(None)` means no candidate supplied a quota snapshot.
 - [`find_codex_sessions_dir`] / [`find_latest_session`] /
   [`read_latest_quota_snapshot`] are exposed separately for plumbing
   flexibility (testing, custom paths).
@@ -76,7 +70,7 @@ match read_codex_quota() {
   4-quadrant matrix's "OpenAI API $" cell is filled by `openai_client`
   (Admin Costs API). Per-turn token/context (`CodexTokenUsage`) stays internal
   through `#[serde(skip)]`. Credits (`CodexCredits`) are serialized and shown in
-  the Grid and Cards popover layouts and CLI `status --sections`.
+  the Compact and Details popover layouts and CLI `status --sections`.
   The provider's decimal balance string is truncated to whole credits; zero or
   absent balances are hidden, while unlimited plans show `unlimited credits`.
   `status --json` exposes the nullable credits object and preserves reported zero balances.
@@ -90,7 +84,7 @@ crate appends `sessions/` to the value (matches Codex CLI's own
 `$CODEX_HOME` semantic).
 
 ```
-CODEX_CONFIG_DIR=/path/to/codex-data balanze
+CODEX_CONFIG_DIR=/path/to/codex-data balanze-cli
 ```
 
 ## Tests

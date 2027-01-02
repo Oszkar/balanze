@@ -16,161 +16,154 @@
 </p>
 
 <p align="center">
-  A local-first tray utility that consolidates personal AI usage into one normalized view - Claude subscription quota, this month's estimate of Claude Code's API-rate value, OpenAI Codex quota, and real OpenAI API spend, all at a glance.<br>
-  Rust + Tauri 2 + Svelte 5. Windows 11 (x64) and macOS 15+ (Apple Silicon); the CLI also runs on Linux.
+  Track Claude and Codex quotas, see when they reset, and check OpenAI API spend from your system tray, terminal, or Claude Code statusline.
 </p>
 
-> Not affiliated with, endorsed by, or sponsored by Anthropic or OpenAI. Reads only endpoints and files you already have access to with your own credentials.
+<p align="center">
+  <a href="https://github.com/Oszkar/balanze/releases/latest">Download</a> ·
+  <a href="https://oszkar.github.io/balanze/GUIDE.html">User guide</a> ·
+  <a href="https://oszkar.github.io/balanze/cli.html">CLI reference</a> ·
+  <a href="CHANGELOG.md">Changelog</a>
+</p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/src/assets/popover-dark.png">
-    <img src="docs/src/assets/popover-light.png" alt="The Balanze tray popover - Anthropic and OpenAI quota bars, real billed spend, and the subscription-leverage insight" width="360">
+    <img src="docs/src/assets/popover-light.png" alt="Balanze popover showing Claude and Codex quota bars, billed charges, and a separate Claude Code cost estimate" width="360">
   </picture>
 </p>
-<p align="center"><sub>The tray popover - quota per cadence with a pace tick, real billed spend badged as such, and the subscription-leverage estimate kept deliberately outside the grid.</sub></p>
 
-<p align="center"><sub><code>balanze-cli watch</code> - a live, bounded TUI showing Anthropic and OpenAI usage side by side.</sub></p>
-
-## What it does
-
-Balanze presents normalized usage through the CLI, tray popover, and Claude Code statusline. The snapshot-driven CLI and popover share source-selection rules; their headline matrix holds **measured reality only** - server-reported quota % and real billed $ - so every cell in a column is the same *kind* of number:
-
-|               | Quota %                              | API $ (real billed)                                 |
-|---------------|--------------------------------------|-----------------------------------------------------|
-| **Anthropic** | Fresh statusline quota, OAuth fallback (5h / 7-day / per-model) | `extra_usage` overage if you enabled it, else *n/a* |
-| **OpenAI**    | Codex CLI rate-limit % (5h / weekly) | real billed spend (Admin Costs API)                 |
-
-The Claude list-price figure is deliberately **not** a matrix cell - it sits outside the grid as a separate *Subscription leverage* insight, so a counterfactual estimate can never be mistaken for billed spend.
-
-- **Anthropic quota** - fresh local Claude Code statusline quota takes precedence, with `/api/oauth/usage` as fallback: 5-hour / 7-day / per-model bars with reset clocks. OAuth also supplies billed extra usage. Sources become stale after 15 minutes, on a future timestamp, after any reported reset, or following a fetch error. Fresh statusline wins, then fresh OAuth; retained stale quota is labeled and has no pace indicator.
-- **Anthropic API $ - real or nothing.** Anthropic exposes no per-user API spend, so this cell shows the real `extra_usage` overage *if* you enabled it on claude.ai, and otherwise reads **not available** - never backfilled with a substitute number.
-- **OpenAI Codex quota** - the server-computed rate-limit % for the plan's available rolling windows (5-hour and/or weekly), read from the local Codex CLI rollout files (`~/.codex/sessions/`).
-- **OpenAI API $** - this-month spend plus a per-line-item breakdown from `/v1/organization/costs`, using an `sk-admin-...` key. Real billing data.
-- **Subscription leverage (a separate estimate)** - `claude_cost` multiplies the current calendar month's local Claude Code JSONL by a vendored LiteLLM price table to show what that usage *would* cost at API list prices. For Pro/Max users that is leverage from the subscription, **never billed**. In Cards view, missing prices or model names produce a partial estimate with the priced-event count and exclusions; when no events can be priced, the estimate is unavailable. Claude API-rate estimates price 5-minute and 1-hour cache writes separately when the local log includes their breakdown. Older records retain the 5-minute assumption; token totals count cache writes only once.
-
-Product scope and roadmap live in [`docs/PRD.md`](docs/PRD.md); architecture and the twelve boundaries in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md); release history in [`CHANGELOG.md`](CHANGELOG.md); code discipline in [`AGENTS.md`](AGENTS.md); user-facing answers in the [FAQ](https://oszkar.github.io/balanze/faq.html) and developer traps in [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md); security posture in [`docs/SECURITY.md`](docs/SECURITY.md).
-
-**Full documentation:** [oszkar.github.io/balanze](https://oszkar.github.io/balanze/) - install detail, the user guide, the CLI reference, and the FAQ.
-
-Quota labels identify the same window across the tray, popover, CLI, and statusline. Compact views use labels such as `5h` and `7d-opus`; Cards and sections use `5-hour` and `7-day Opus`. Unknown Anthropic windows keep their supplied label; unclassified Codex durations read `window`.
-
-Compact Anthropic views show the 5-hour window and the most utilized other window when available. The tray weekly preference selects a weekly window specifically; an unknown non-weekly window is not substituted.
-
-Tray settings select the highest-utilization window by default, or a fixed 5-hour or weekly window for both providers. Missing selected windows are shown as unavailable.
-
-**Unreleased:** Builds from current source add separate Claude and Codex tray indicators and an optional combined indicator. See the [tray guide](https://oszkar.github.io/balanze/GUIDE.html#tray-indicators) for details. The latest published release, v0.5.4, uses one indicator.
+Balanze is a local-first tool for personal use. It reads your existing Claude Code and Codex sessions and can query your providers directly. You can use either provider on its own. **You don't need an OpenAI Admin key to track Codex quota.**
 
 ## Install
 
-**Desktop app (tray popover):** download from [GitHub Releases](https://github.com/Oszkar/balanze/releases/latest) - no Rust toolchain required. On macOS, you can instead install the desktop cask with `brew install --cask oszkar/balanze/balanze`.
+Choose the desktop app, the standalone CLI, or both. The [latest release](https://github.com/Oszkar/balanze/releases/latest) includes prebuilt downloads for these platforms.
 
-| Your machine | Download | First run |
-|---|---|---|
-| macOS 15+, Apple Silicon | `Balanze_<version>_aarch64.dmg` | Signed and notarized - Gatekeeper should not warn. |
-| Windows 11, x64 | `Balanze_<version>_x64_en-US.msi` | Unsigned - SmartScreen warns once, see below. |
+| Platform | Desktop app | CLI archive |
+| --- | --- | --- |
+| macOS 15+ (Apple Silicon) | Signed and notarized `.dmg` | `balanze-cli-*-aarch64-apple-darwin.tar.gz` |
+| Windows 11 (x64) | `.msi` or `-setup.exe` | `balanze-cli-*-x86_64-pc-windows-msvc.zip` |
+| Windows (Arm64) | Unavailable | `balanze-cli-*-aarch64-pc-windows-msvc.zip` |
+| Linux (x64) | Unavailable | `balanze-cli-*-x86_64-unknown-linux-musl.tar.gz` |
 
-The `_x64-setup.exe` asset is the same Windows app as an NSIS installer instead of an MSI; pick either. `_aarch64.app.tar.gz` is the raw macOS app bundle for scripted installs - if you are not sure, take the DMG.
+**Windows installers are unsigned.** SmartScreen may warn when you open one. [Verify the SHA-256 checksum](https://oszkar.github.io/balanze/install.html#verifying-a-download) against `windows-x64-checksums.txt` before proceeding. The macOS DMG checksum is in `macos-aarch64-checksums.txt`. Each CLI archive has its own `.sha256` file.
 
-Architecture caveats, checksum verification, and the from-source route are on the docs site: [Install](https://oszkar.github.io/balanze/install.html).
+For a manual CLI install, extract the archive and put `balanze-cli` (`balanze-cli.exe` on Windows) on your `PATH`. With Homebrew, use the command for the component you want.
 
-**Intel Macs are not supported.** The macOS build is Apple Silicon (arm64) only.
+```sh
+# Desktop app on Apple Silicon
+brew install --cask oszkar/balanze/balanze
 
-<details>
-<summary><strong>Windows: what SmartScreen shows, and why</strong></summary>
+# CLI on Apple Silicon or x64 Linux
+brew install oszkar/balanze/balanze-cli
+```
 
-You will see **"Windows protected your PC - Microsoft Defender SmartScreen prevented an unrecognized app from starting."** Verify the checksum first (see [Install](https://oszkar.github.io/balanze/install.html#verifying-a-download)), then click **"More info"** and **"Run anyway"**.
+## First run
 
-This means Windows does not recognize the publisher. It does not mean the installer is malware. Balanze is unsigned because a code-signing certificate would not fix it: Microsoft [no longer grants SmartScreen reputation for EV certificates](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/smartscreen-reputation), so a signed build from a project this size warns on first run too. The reasoning is recorded in [the PRD](docs/PRD.md#code-signing).
+- **Desktop** - Launch Balanze and click its tray or menu bar icon to open the popover. Open **Settings** to choose usage sources.
+- **Terminal** - Run `balanze-cli` for a one-time summary or `balanze-cli watch` for a live view. Run `balanze-cli doctor` if a source is missing.
 
-Rather than ask you to trust a certificate, the offer is: the source is public and builds from scratch (see [Develop](#develop)), and every release ships SHA-256 checksums so you can verify the download is byte-for-byte what CI produced.
+**Tray icons on `main`** - Source builds show separate Claude and Codex indicators by default. In **Settings > Tray appearance**, choose the window with the highest percentage used (the default), the 5-hour window, or a weekly window. A combined icon shows the higher of the two selected percentages. [Version 0.5.4](https://github.com/Oszkar/balanze/releases/tag/v0.5.4) has a single indicator.
 
-</details>
+### Claude Code statusline
 
-### Command-line tool
+Install the CLI on Claude Code's `PATH`, then enable the statusline in desktop settings or run `balanze-cli setup`.
 
-`balanze-cli` is the full four-quadrant view in your terminal, the Claude Code statusline backend, and the entire Linux story.
+![Claude Code statusline showing Opus, 42% context usage, a $2.50 session estimate, Claude quota and reset countdowns, and Codex quota](docs/src/assets/claude-statusline.png)
 
-| Platform | Install |
-|---|---|
-| macOS (Apple Silicon) | `brew install oszkar/balanze/balanze-cli` |
-| Linux (x64) | `brew install oszkar/balanze/balanze-cli`, or download `balanze-cli-*-x86_64-unknown-linux-musl.tar.gz` |
-| Windows (x64) | Download `balanze-cli-*-x86_64-pc-windows-msvc.zip` |
-| Windows (arm64) | Download `balanze-cli-*-aarch64-pc-windows-msvc.zip` |
+The default layout shows the model on the first line. In this example, the session has used 42% of its context window and has an estimated API cost of $2.50. The arrows show how quickly you're using Claude quota relative to the time elapsed. Codex limits appear at the end.
 
-Extract the archive and put `balanze-cli` on your PATH. Every archive ships a sibling `.sha256`. Full detail - Linux and musl, the macOS quarantine flag, building from source, and what the Claude side needs - is in [Install](https://oszkar.github.io/balanze/install.html#command-line-tool).
+If you replace an existing statusline command, Balanze backs it up. Run `balanze-cli statusline restore` to bring it back or remove Balanze's statusline if there was no previous command.
 
-For a full walkthrough - first run, reading the popover, connecting OpenAI, wiring the statusline - see the [**user guide**](https://oszkar.github.io/balanze/GUIDE.html).
+## What the numbers mean
+
+| Metric | Source and scope |
+| --- | --- |
+| Claude quota | Claude Code's statusline takes priority when fresh. Balanze also checks Anthropic using your Claude Code sign-in. You can see 5-hour, weekly, and model-specific limits when available. |
+| Claude extra usage | Anthropic's reported subscription overage when extra usage is enabled. This excludes general Anthropic API spending. |
+| Codex quota | Local Codex session files in `~/.codex/sessions/` supply rate limits and remaining credits when reported. |
+| OpenAI API spend | The OpenAI Costs API reports month-to-date charges for the **organization** associated with your Admin key. Run `balanze-cli status --sections` for line items. |
+
+The pace marker compares the share of quota used with the share of the window that has elapsed. Balanze marks retained Claude quota as stale and hides pace when neither source is fresh. Data older than 15 minutes, dated in the future, past a reset, or affected by a source error counts as stale.
+
+**Subscription leverage** estimates what this month's local Claude Code usage would cost at API list prices. Balanze applies bundled LiteLLM prices to token counts from local logs and keeps the estimate separate from billed charges. The **Details** view flags partial estimates when some events lack a model name or price.
+
+### Credentials and network access
+
+Balanze reads Claude Code's OAuth credentials without modifying or refreshing them. If they expire, run `claude login`. You can turn off Anthropic OAuth in Settings and keep local Claude usage and statusline data.
+
+For OpenAI billing, add an **Admin key** in Settings or run `balanze-cli setup`. Windows and macOS store the key in the OS keychain. On Linux, supply it through `BALANZE_OPENAI_KEY`. This environment variable takes precedence over the keychain on every platform. Balanze limits Costs requests for the same key and endpoint to one every five minutes across cooperating processes on the machine.
+
+See the [user guide](https://oszkar.github.io/balanze/GUIDE.html) for setup screenshots and the [FAQ](https://oszkar.github.io/balanze/faq.html) for troubleshooting.
 
 ## Using the CLI
 
-`balanze-cli` is the headless surface and the reference composition the tray popover renders. It is a clap-derive multi-command tool; bare `balanze-cli` (no subcommand) defaults to `status`.
+Run `balanze-cli watch` to follow both providers in a live terminal view.
 
-```text
-balanze-cli                     4-quadrant compact status (the default; colored on
-                                a TTY, honors NO_COLOR / --no-color)
-balanze-cli status --sections   per-source detail (cadence bars, model breakdown,
-                                Codex 5h + weekly windows, OpenAI line items)
-balanze-cli status --json       machine-readable Snapshot JSON
-balanze-cli watch               live TUI on a TTY; streams one JSON doc per line
-                                when piped or given --json
-balanze-cli doctor [--offline]  per-integration diagnostics (OK/WARN/FAIL + hint);
-                                --offline skips the network key check
-balanze-cli export [-o file]    stateless CSV of usage history, re-derived from JSONL
-                                each run (nothing persisted)
-balanze-cli setup               interactive wizard - run this first
-balanze-cli statusline          Claude Code statusLine command
+![Balanze watch showing 5-hour and weekly quota bars for Claude and Codex, billed charges, Claude usage pace, and estimated list-price value](docs/src/assets/cli-watch.png)
+
+In this example, Claude has used 38% of the 5-hour quota with 61% of the window elapsed. Press `r` to redraw the current snapshot or `q` to quit.
+
+```sh
+balanze-cli                         # Compact summary, equivalent to status
+balanze-cli status --sections       # Detailed windows, models, and charges
+balanze-cli status --json           # One JSON document
+balanze-cli watch                   # Interactive in a terminal, text when piped
+balanze-cli watch --json            # One JSON object per update, one per line
+balanze-cli doctor --offline        # Skip OpenAI key validation over the network
+balanze-cli export -o usage.csv     # Export usage and costs
 ```
 
-The `status --json` and `watch --json` presentation schema is version 3. The CLI reference documents its fields, stale-data handling, and exit codes.
+**Scripting** - Both JSON commands emit schema version 3. Check `schema_version` before consuming the output. Use `--strict` to get a nonzero exit code for degraded sources. See the [CLI reference](https://oszkar.github.io/balanze/cli.html) for fields, [exit codes](https://oszkar.github.io/balanze/cli.html#exit-codes), key management, and shell completions.
 
-Every command, flag, exit code, and environment variable is documented in the [CLI Reference](https://oszkar.github.io/balanze/cli.html). Scripting against it? See [Exit codes](https://oszkar.github.io/balanze/cli.html#exit-codes).
+**CSV export** - Each run reads all available local Claude history, grouped by UTC day and model. With a configured key, it also includes available current-month OpenAI charges by line item. Check the `partial` column for incomplete OpenAI totals. Export reads these sources independently of the status view's provider toggles. Estimated and billed dollars have separate columns.
+
+## Updating and uninstalling
+
+**Update** the desktop app and CLI separately. Quit Balanze and stop any `watch` sessions first. With Homebrew, run `brew upgrade --cask oszkar/balanze/balanze` for the app and `brew upgrade oszkar/balanze/balanze-cli` for the CLI. For direct downloads, [verify the new files](https://oszkar.github.io/balanze/install.html#verifying-a-download), then run the new installer or replace the app or CLI binary.
+
+**Before removing the CLI**, run `balanze-cli statusline restore` if you enabled the Claude Code statusline. If you're removing Balanze completely, turn off **Launch at login** and remove any saved OpenAI key in Settings or with `balanze-cli clear-openai-key`. Unset `BALANZE_OPENAI_KEY` separately if you configured it for Balanze.
+
+See the [uninstall guide](https://oszkar.github.io/balanze/install.html#uninstalling) for platform-specific steps and optional local data cleanup.
 
 ## Develop
 
-Prerequisites: Rust 1.100.1+ (all you need for the CLI); Bun 1.3+ (only for the Svelte popover frontend / `tauri dev`). Local builds use the Rust 1.100.1 toolchain pinned in `rust-toolchain.toml` (rustup picks it up automatically; CI uses the same version), and the repo pins Bun 1.3.13 via the `packageManager` field in `package.json`.
+From the repository root, use rustup to pick up the [pinned Rust toolchain](rust-toolchain.toml). The CLI builds without the desktop libraries. On Linux, install a C compiler for the TLS dependency.
 
-**TypeScript 7 is intentionally deferred.** Svelte's language tooling needs TypeScript's programmatic API to type-check `.svelte` files, which TypeScript 7.0 does not yet provide, so Balanze stays on TypeScript 6. See Microsoft's [TypeScript 7.0 announcement](https://devblogs.microsoft.com/typescript/announcing-typescript-7-0/).
-
-```bash
-# CLI from the workspace:
-cargo run --release -p balanze_cli -- status
-
-# Full workspace checks:
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-bun run check                                  # svelte-check + tsc
-
-# Desktop app - provider tray bars + live popover:
-bun install                                    # also installs git hooks (see below)
-bun run tauri dev
-
-# States gallery (dev-only) - every screen and cell state on one canvas:
-bun run gallery                                # standalone CSR gallery on :1430
+```sh
+cargo run --locked -p balanze_cli -- status
+cargo test --locked -p balanze_cli
 ```
 
-**States gallery (dev-only).** `bun run gallery` opens a standalone page (port 1430) showing every popover screen and cell state at once - cold start, the OpenAI connect CTA, fetch errors, stale windows, billed overage, the settings panel - in both light and dark, rendered with the real Svelte components and `theme.css` tokens. It is a SvelteKit-free CSR page with no Tauri host (IPC is stubbed and every write is a no-op, so it can't touch your keychain or settings). `bun run gallery:snap` captures the states with Playwright. Source: `gallery.html` + `src/gallery-main.ts` + `src/lib/gallery/`.
+### Desktop and frontend
 
-`bun install` runs `lefthook install` (skipped without `.git/`), wiring `commit-msg` (Conventional Commits - blocking), `pre-commit` (rustfmt + svelte-check) and `pre-push` (clippy + tests) so the gates CI enforces fail locally first. Fix failing hooks before committing or pushing; do not bypass them (see `AGENTS.md`).
+The desktop app uses Tauri 2 and Svelte 5. Install Bun 1.3.13 (pinned in [package.json](package.json)) and Node.js for the install script. Windows builds need Visual Studio Build Tools with C++ support and the WebView2 runtime. macOS builds need Xcode Command Line Tools.
 
-**`default-members = ["crates/*"]`:** bare `cargo build`/`test`/`run` skip `src-tauri`, so a CLI build never needs GUI libraries. The desktop app is the explicit opt-in (`cargo build --workspace` or `bun run tauri dev`) and pulls in the platform GUI stack:
+```sh
+bun install
+bun run tauri dev
+```
 
-- **Windows:** WebView2 runtime + VS Build Tools (no GTK - Tauri uses WebView2).
-- **macOS:** Xcode Command Line Tools.
-- **Debian/Ubuntu:** `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev build-essential libssl-dev libglib2.0-dev pkg-config`
+For frontend work without a running desktop app, `bun run gallery` opens the component gallery on port 1430 with simulated data and writes disabled. Run `bun run check` for type checking and `bun run test` for Vitest.
 
-If you only want the CLI on Linux, never run a `--workspace` build and you will never see a `gdk-3.0`/`pango`/`cairo` error.
+### Workspace checks
 
-### Finding your way around
+Bare `cargo build` and `cargo test` skip `src-tauri`. Full workspace checks include it and require the platform GUI libraries. On Debian or Ubuntu, install them with `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev build-essential libssl-dev libglib2.0-dev pkg-config`.
 
-The workspace separates provider readers, domain math, snapshot composition, and platform glue. Start with the crate map and twelve boundaries in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md). [`AGENTS.md`](AGENTS.md) owns implementation rules and validation; [`docs/PRD.md`](docs/PRD.md) owns product scope and the roadmap.
+With `just`, `cargo-nextest`, and `cargo-deny` installed, use the [workspace recipes](justfile). Run `just check` for formatting, Clippy, frontend checks, and dependency policy, then run `just test` for Rust and frontend tests. Windows recipes use PowerShell 7+.
 
-Hitting a wall? [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md) collects the non-obvious traps (unexpected duplicate indicators, JSONL CPU spikes, Tauri dep-version mismatches). Test discipline and the per-crate validation matrix live in `AGENTS.md` §6-§7.
+In a Git checkout, `bun install` installs [Lefthook hooks](lefthook.yml). They scan staged changes for secrets, check formatting and frontend types where applicable, enforce Conventional Commits, and run workspace Clippy and nextest before a push.
 
 ## Contributing
 
-Not actively soliciting contributions yet - this is a personal tool first. Found a bug or want to discuss design? Open an issue. Sending a PR anyway? Read `AGENTS.md` and `docs/ARCHITECTURE.md` first; they codify the architectural boundaries and code-discipline rules.
+Balanze is a personal project. [Open an issue](https://github.com/Oszkar/balanze/issues) to report a bug or discuss a change before sending a pull request. **Report vulnerabilities privately** using the [security policy](docs/SECURITY.md#reporting-a-vulnerability).
+
+Start with the [architecture and crate map](docs/ARCHITECTURE.md) and [contribution rules and validation matrix](AGENTS.md). See the [product roadmap](docs/PRD.md) for scope and [developer troubleshooting](docs/TROUBLESHOOTING.md) for build and runtime issues.
+
+## Acknowledgments
+
+Thanks to the [LiteLLM](https://github.com/BerriAI/litellm) maintainers for the model pricing data behind [Claude Code estimates](crates/claude_cost/README.md#provenance). [Tauri](https://tauri.app/) and [Svelte](https://svelte.dev/) power the desktop app, and [Ratatui](https://ratatui.rs/) powers the live terminal view.
 
 ## License
 
-MIT - see `LICENSE`.
+[MIT](LICENSE). Balanze is independent of Anthropic and OpenAI and is neither endorsed nor sponsored by them.
