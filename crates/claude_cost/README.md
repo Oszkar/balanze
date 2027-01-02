@@ -8,35 +8,18 @@ Sits in the same architectural slot as the `window` crate per `docs/ARCHITECTURE
 
 ## What "cost" means in this crate
 
-The output is a synthetic dollar figure - what your Claude Code sessions
-WOULD cost if every event were billed at Anthropic's published direct-API
-prices. Three honest framings depending on the user:
-
-- **Pro / Max subscription user** (modal Claude Code user): this is NOT
-  actual spend. Actual spend is the fixed monthly subscription fee. The
-  figure is useful as a **"subscription leverage"** indicator - how much
-  API-rate value you extracted from the plan this month.
-- **Direct-API user** (rare for Claude Code): approximates actual spend,
-  modulo vendored-price-table freshness.
-- **Mixed user**: most Claude Code usage flows through the subscription;
-  this figure tracks the subscription portion only.
-
-UIs rendering `Cost.total_micro_usd` MUST label it with this framing
-(e.g. "estimated API-rate cost", "subscription leverage", "what your usage
-would cost at API rates"). Presenting it as "total spend" to a Max-plan
-user is actively misleading.
+The estimate applies bundled Anthropic API rates to the supplied events. For a subscription user it shows the list-price value of that usage. The calculation does not distinguish subscription and direct-API sessions or account for discounts. Label the result as an estimate and keep it separate from billed charges.
 
 ## Public API
+
+This example uses the workspace `money` crate for display formatting.
 
 ```rust
 use claude_cost::{compute_cost, load_bundled_prices};
 
 let prices = load_bundled_prices()?;
 let cost = compute_cost(&events, &prices);
-println!(
-    "Estimated API-rate cost: ${:.2}",
-    cost.total_micro_usd as f64 / 1_000_000.0,
-);
+println!("Estimated API-rate cost: {}", money::micro_usd_to_display(cost.total_micro_usd));
 ```
 
 - `compute_cost` is infallible. Unknown models that carried usage go into

@@ -1,40 +1,33 @@
 # Balanze user guide
 
-A walkthrough of the desktop app and the CLI: first run, reading the popover, connecting OpenAI, the Claude Code statusline, and the states you might run into.
-
-New here? Start with the [Introduction](index.md) for what Balanze is and how to install it. This guide picks up after install.
-
 ## First run
 
-1. Install per [Install](install.md) and launch the desktop app, or install the CLI separately.
-2. Use the desktop settings to connect an OpenAI Admin key and optionally wire the Claude Code statusline. With the CLI installed, `balanze-cli setup` also offers these steps.
-3. The Claude side needs no setup if Claude Code is already configured - Balanze reads its OAuth credential directly.
+1. [Install the desktop app, CLI, or both](install.md). Open the app or run `balanze-cli` to see which sources are available.
+2. If you already use Claude Code or Codex, Balanze reads their local files. Claude quota can also come from your existing Claude Code sign-in.
+3. Optionally [connect OpenAI billing](#connecting-openai) or [enable the Claude Code statusline](#the-claude-code-statusline). Neither is required for Codex quota.
 
 On the desktop app, first launch auto-opens the popover and fires a notification so the tray icon is easy to find.
 
 ![Settings panel with tray preferences, usage sources, and a saved OpenAI key](assets/guide/settings-configured.png)
 
-*The settings panel in an unreleased build, with a key configured. The current release does not yet have tray indicator settings.*
+*Settings in a build from `main` with an OpenAI key configured.*
 
 ## Reading the popover
 
-The popover is one normalized snapshot of your AI usage. Everything in the grid is **measured reality only** - a server-reported quota % or a real billed dollar amount - so a column never mixes kinds of numbers.
+The popover groups quota and billed charges by provider. The Claude Code list-price estimate appears separately.
 
 ![Details view with stacked Anthropic and OpenAI cards showing quota bars and billed spend](assets/guide/details-two-providers.png)
 
 *The default Details view, with a card for each provider.*
 
-### The matrix
+<a id="the-matrix"></a>
 
-|               | Quota %                              | API $ (real billed)                                 |
-|---------------|--------------------------------------|-----------------------------------------------------|
-| **Anthropic** | Fresh statusline quota, OAuth fallback (5h / 7-day / per-model) | `extra_usage` overage if you enabled it, else *n/a* |
-| **OpenAI**    | Codex CLI rate-limit % (5h / weekly) | real billed spend (Admin Costs API)                 |
+### Quotas and charges
 
-- **Anthropic quota %** - fresh local Claude Code statusline quota first, with `/api/oauth/usage` as fallback, with a reset clock on each bar. This selection is shared by the tray, watch, and one-shot status.
-- **OpenAI quota %** - the Codex CLI rate-limit % for the plan's available rolling windows (5-hour and/or weekly, classified by duration), read from your local Codex rollout files. A reported credits balance appears alongside quota in both popover layouts; zero or absent balances are hidden. Credits reflect the last Codex session, not a periodic balance fetch.
-- **OpenAI API $** - this-month billed spend from the Admin Costs API.
-- **Anthropic API $** - real or nothing. If you enabled pay-as-you-go "Extra usage" on claude.ai, this cell shows that real overage; otherwise it reads **not available** (Anthropic exposes no per-user API spend). It is never backfilled with an estimate.
+- **Claude quota** uses fresh Claude Code statusline data first, then Anthropic OAuth. Each available window shows its own reset time.
+- **Claude extra usage** shows the overage Anthropic reports if you enabled pay-as-you-go extra usage. Otherwise the cell reads **not available**.
+- **Codex quota** comes from local session files. Depending on your plan, you may see a 5-hour window, a weekly window, or both. Both layouts show a positive credits balance when reported. Credits reflect the latest available session data.
+- **OpenAI API spend** shows month-to-date charges for the organization associated with the Admin key.
 
 ![Anthropic billed cell showing a real dollar overage amount badged as real](assets/guide/overage-billed.png)
 
@@ -42,11 +35,11 @@ The popover is one normalized snapshot of your AI usage. Everything in the grid 
 
 ### Subscription leverage (a separate estimate)
 
-Below the grid, the **Subscription leverage** box shows what the current calendar month's Claude Code usage *would* cost at API list prices (local JSONL times a vendored price table). For Pro/Max users this is leverage from the subscription, **never billed** - so it sits outside the matrix, where it can't be mistaken for spend.
+Balanze applies bundled API prices to this month's Claude Code activity. The result estimates what the same usage would cost at list prices. **Details** shows how many events were priced when model names or prices are missing.
 
 ### Pace and burn
 
-- **Pace** rides on the usage bar: how much of a window you have used versus how far through the window you are. Over 1.0x means you are ahead of pace. Balanze shows measured pace, not a forecast - an earlier version tried an EWMA-based predictor, but a plausible-looking forecast that's occasionally wrong is worse than a fact that's always right, so it was retired in favor of this.
+- **Pace** compares quota used with time elapsed. A value above 1.0x means you're using quota faster than time is passing.
 - **Burn** is the recent token rate for the active Claude session.
 
 ### Source and confidence
@@ -55,7 +48,7 @@ Cells carry a badge for real billed money so you can tell it apart from an estim
 
 ### Details vs Compact
 
-A density toggle switches between the default **Details** view and a **Compact** grid - same data, less room per provider.
+Choose **Details** for per-provider cards and individual Claude windows. **Compact** shows a smaller grid with a summary of each provider.
 
 ![Compact grid with one row per provider and one column per metric](assets/guide/compact-grid.png)
 
@@ -63,11 +56,13 @@ A density toggle switches between the default **Details** view and a **Compact**
 
 ## Tray indicators
 
-**Unreleased:** The separate and combined indicator options below are available in builds from the current source; the latest published release, v0.5.4, uses a single tray indicator.
+Version 0.5.4 has one indicator. Builds from `main` include the following options under **Settings > Tray appearance**.
 
-Separate filling bars show each provider's selected quota window. Under **Settings > Tray appearance**, choose highest utilization (the default), 5-hour, or weekly for both providers. A missing selected window is unavailable rather than replaced by another window. Choose **One per provider** (the default) or **One combined icon** under Tray icons for one indicator; the combined indicator uses the higher available selected value. macOS uses Cla/Cdx with optional percentages; Windows uses A/O beside the bars, with exact percentages in tooltips. On macOS, enable **Show percentages in the menu bar** for exact numbers beside Cla/Cdx. Percentages default off. Either item opens the same popover and offers Open, Save Diagnostics..., and Quit. A disabled Codex source hides its item; missing quota is neutral, and stale quota retains its last fill with a violet warning marker. Billing and activity failures stay in the popover. Utilization colors use the shared green/yellow/orange/red thresholds at 50/75/90 percent. Hover to see which window drives the fill.
+- **Tray icons** defaults to **One per provider**. Select **One combined icon** to show the higher of the two selected percentages. Disabling Codex hides its separate icon.
+- **Quota window** defaults to **Highest utilization**. Choose 5-hour or weekly to track that window for both providers. If a provider lacks the selected window, its quota appears unavailable.
+- **macOS** shows Cla/Cdx. Turn on **Show percentages in the menu bar** to add exact values. **Windows** shows A/O with percentages in the tooltips. You can pin each icon from the hidden-icons area.
 
-On Windows, separate indicators can each be pinned from the hidden-icons area.
+Hover to see which window drives the fill. The bar turns yellow at 50%, orange at 75%, and red at 90%. Stale data keeps its last fill with a violet marker. Either icon opens the same popover and offers **Open**, **Save Diagnostics...**, and **Quit**.
 
 ![Windows taskbar with separate A and O tray indicators](assets/guide/windows-tray.png)
 
@@ -81,7 +76,7 @@ Codex quota comes from local Codex session files and does not need an Admin key.
 
 Provide the billing key any of these ways:
 
-- `balanze-cli setup` or `balanze-cli set-openai-key` (masked prompt).
+- On Windows and macOS, `balanze-cli setup` or `balanze-cli set-openai-key` (masked prompt).
 - The popover's settings panel (Set / Replace / Remove). The key is validated before it is saved, and stored in your OS keychain - never written to disk in plaintext.
 - The `BALANZE_OPENAI_KEY` env var (handy for CI or a locked keychain; takes precedence over the keychain).
 
@@ -93,11 +88,13 @@ Without a billing key, the spend cell offers a connect prompt. Codex quota remai
 
 ## The Claude Code statusline
 
-Balanze can put live quota straight in your Claude Code prompt (the [CLI Reference](cli.md) has the full reference).
+Install [the CLI](install.md#command-line-tool) and make sure Claude Code can find `balanze-cli` on its `PATH`. Enable the statusline in desktop Settings or run `balanze-cli setup`, then restart Claude Code.
 
-- **Wire it** during `balanze-cli setup`, or from the popover's settings panel.
-- **Replace, don't wrap.** If another tool already owns the `statusLine.command`, Balanze offers to replace it *with your consent*, backing the previous command up first. Nothing in the other tool's own config is touched.
-- **Restore** the previous command at any time with `balanze-cli statusline restore` (or the settings panel).
+![Default statusline with model, context usage, estimated session cost, Claude pace and reset timers, and Codex quota](assets/claude-statusline.png)
+
+The default layout shows the model above your context usage, estimated session cost, and available quota windows. The Claude countdowns show time until reset. [OpenAI billing is optional](cli.md#statusline).
+
+If another tool already controls the statusline, Balanze asks before replacing its command and saves a backup. Use **Restore** in Settings or run `balanze-cli statusline restore` before removing the CLI.
 
 ## States you might see
 
@@ -105,14 +102,13 @@ Balanze names each situation instead of blanking a cell - cold start, "not detec
 
 ## The CLI in brief
 
-The CLI renders the same snapshot headlessly:
+`balanze-cli` prints a compact summary. Run `balanze-cli watch` in a terminal for a live view.
 
-- `balanze-cli` - the compact 4-quadrant status (colored on a TTY).
-- `balanze-cli watch` - a live TUI (streams JSON when piped or given `--json`).
-- `balanze-cli doctor` - per-integration diagnostics with actionable hints.
-- `balanze-cli export -o usage.csv` - a stateless CSV re-derived from JSONL.
+![Live terminal view showing quota bars, charges, pace, and estimated Claude Code usage value](assets/cli-watch.png)
 
-Run `balanze-cli help` (or `--help` on any subcommand) for the full reference, and see the [CLI Reference](cli.md) for the exit-code taxonomy and JSON schema.
+When piped, `watch` writes text summaries. Use `balanze-cli watch --json` for one JSON object per update. For a CSV of Claude history and available current-month OpenAI charges, run `balanze-cli export -o usage.csv`.
+
+See the [CLI reference](cli.md) for commands, exit codes, and the JSON schema.
 
 ## Settings
 
@@ -125,17 +121,7 @@ The popover's gear opens settings:
 
 ## Linux
 
-Balanze on Linux is the CLI only - there is no tray app. See [Install](install.md#command-line-tool) for how to get the binary on your PATH.
-
-There is no OS credential store wired on Linux, so `balanze-cli set-openai-key` cannot save a key and will tell you so. Supply the key through the environment instead:
-
-```bash
-export BALANZE_OPENAI_KEY=sk-admin-...
-```
-
-This variable takes precedence over the keychain on every platform, so it is also the escape hatch if a macOS or Windows keychain is locked. Once it is set, `balanze-cli doctor` reports the keychain line as OK and names the env var as the source. With no key configured, that line is a warning rather than a failure, because a missing store on Linux is the expected state and not a fault. The overall run can still fail: `doctor` reports a failure when *no* provider source is usable, which is what a freshly installed box with no Claude, no Codex, and no key looks like.
-
-Neither local Codex quota nor Claude tracking needs a secret that Balanze manages. Codex quota and the Claude JSONL figures come from local files those tools already write. Anthropic quota uses Claude Code's own OAuth credential, which Balanze reads in place and never modifies - so it works once you have run `claude login`, with nothing extra to set up here.
+Linux supports the [CLI](install.md#command-line-tool). For OpenAI billing, supply `BALANZE_OPENAI_KEY` through your environment. Linux has no Balanze keychain integration. Local usage and Codex quota work without this key.
 
 ## Troubleshooting
 

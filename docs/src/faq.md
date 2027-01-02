@@ -19,27 +19,24 @@ Balanze names each situation instead of blanking a cell.
 
 ## The tray icon is missing, duplicated, or flickering
 
-In unreleased builds from current source, two indicators are expected with **One per provider** selected in Settings > Tray appearance: Cla/Cdx on macOS, A/O on Windows. Choose **One combined icon** for one indicator. Disabling Codex scanning hides its separate item. The latest published release, v0.5.4, has one tray indicator.
+In [builds with tray preferences](GUIDE.md#tray-indicators), two icons are expected when both providers are visible. Select **Settings > Tray appearance > One combined icon** for a single indicator. Version 0.5.4 has one indicator.
 
-For an unexpectedly missing or duplicated indicator, first check the Windows hidden-icons area or whether the macOS menu bar is crowded. If the icon is still missing, duplicated, or repeatedly flickering, please [file an issue](https://github.com/Oszkar/balanze/issues/new) with your OS and version and the Balanze version from `balanze-cli --version`.
+For an unexpectedly missing or duplicated indicator, first check the Windows hidden-icons area or whether the macOS menu bar is crowded. If the icon is still missing, duplicated, or repeatedly flickering, please [file an issue](https://github.com/Oszkar/balanze/issues/new) with your OS version and the desktop app version. The separately installed CLI can have a different version.
 
 ## The statusline is wired but my Claude Code prompt is blank (Windows)
 
-Almost always the `statusLine.command` path in `~/.claude/settings.json` uses backslashes. Two things mangle it at once: JSON reads `\b` and `\t` as control characters, and Claude Code runs the status line through Git Bash, where a backslash escapes. Both fail silently, so you get an empty line rather than an error.
+Check that Claude Code can find `balanze-cli`. Install the [standalone CLI](install.md#command-line-tool), run `balanze-cli --version` in the shell you use to start Claude Code, then restart Claude Code after any `PATH` changes.
 
-Use forward slashes, which are valid in Windows file APIs, JSON, and Git Bash simultaneously:
-
-```json
-"command": "C:/Users/you/path/to/balanze-cli.exe statusline"
-```
-
-If `balanze-cli` is on your `PATH`, the bare form avoids the problem entirely:
+If you configured the command manually in `~/.claude/settings.json`, use forward slashes in Windows paths. Backslashes can be interpreted as escapes in JSON and Git Bash. With the CLI on `PATH`, the entry looks like this inside the existing settings object.
 
 ```json
-"command": "balanze-cli statusline"
+{
+  "statusLine": {
+    "type": "command",
+    "command": "balanze-cli statusline"
+  }
+}
 ```
-
-Whether it is on your `PATH` depends on how you installed it. Homebrew puts it there. `cargo install` writes to Cargo's bin directory (`$CARGO_HOME/bin`, usually `~/.cargo/bin`), which is on `PATH` only if your shell was set up for Rust. The MSI and DMG install no CLI at all, and a direct download leaves placing the binary to you. See [Install](install.md#command-line-tool).
 
 ## Codex segments appear in my statusline even though the app is not running
 
@@ -85,6 +82,6 @@ The folder contains the most recent Balanze log files (up to three per app), the
 
 ## macOS keeps asking for Keychain permission
 
-Builds you compile yourself are unsigned, so macOS cannot reliably remember an "Always Allow" grant across rebuilds. The release DMG is signed and notarized and does not have this problem. See [Install](install.md).
+Local builds can prompt again after recompilation because their signature may change. For the desktop app, use the [signed and notarized DMG](install.md). The standalone CLI is distributed separately.
 
 Still stuck, or found something that looks like a bug rather than an answer here? [File an issue](https://github.com/Oszkar/balanze/issues/new).
