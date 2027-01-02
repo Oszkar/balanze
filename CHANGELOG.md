@@ -13,6 +13,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ### Changed
 
 - Building Balanze from source now requires Rust 1.100.1 or newer.
+- **The bundled Claude prices use the 2027-01-02 LiteLLM snapshot.** Opus 5.6 and Sonnet 5.6 usage now counts toward the leverage estimate. No existing rates changed.
 
 ### Fixed
 
