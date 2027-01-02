@@ -63,7 +63,7 @@ brew install oszkar/balanze/balanze-cli
 - **Desktop** - Launch Balanze and click its tray or menu bar icon to open the popover. Open **Settings** to choose usage sources.
 - **Terminal** - Run `balanze-cli` for a one-time summary or `balanze-cli watch` for a live view. Run `balanze-cli doctor` if a source is missing.
 
-**Tray icons on `main`** - Source builds show separate Claude and Codex indicators by default. In **Settings > Tray appearance**, choose the window with the highest percentage used (the default), the 5-hour window, or a weekly window. A combined icon shows the higher of the two selected percentages. [Version 0.5.4](https://github.com/Oszkar/balanze/releases/tag/v0.5.4) has a single indicator.
+**Tray icons** - Balanze shows separate Claude and Codex indicators by default. In **Settings > Tray appearance**, choose the window with the highest percentage used (the default), the 5-hour window, or a weekly window. A combined icon shows the higher of the two selected percentages.
 
 ### Claude Code statusline
 

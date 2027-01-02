@@ -203,7 +203,7 @@ Candidate notifications for a later release, subject to reliable source data and
 ## UX requirements
 
 - The compact popup should open fast and be glanceable in under 5 seconds.
-- The tray or menu-bar state should communicate utilization magnitude, with configurable combined or separate provider indicators in the unreleased build.
+- The tray or menu-bar state should communicate utilization magnitude, with configurable combined or separate provider indicators.
 - Visual design should remain functional and lightweight rather than dashboard-heavy.
 - Users should understand at a glance what is official data versus inferred data.
 
@@ -247,17 +247,17 @@ Engineering bar (what "finished-feeling" means here):
 
 ## Roadmap
 
-Current release: **v0.5.4**. The next release focuses on glanceability. Alerts move to a later, unassigned release. Settings work needed for tray choices belongs to v0.6; broader customization is not a prerequisite for v1.0. The v1.0 readiness bar will be revisited after v0.6.
+Current release: **v0.6.0**, focused on glanceability. Alerts remain unassigned. Broader customization is not a prerequisite for v1.0. The v1.0 readiness bar will be revisited next.
 
 ### v0.6 - Glanceable tray & menu bar
 
 Make utilization and provider identity useful without opening the popover.
 
 - **Utilization indicators and compact macOS text** ([#295](https://github.com/Oszkar/balanze/issues/295), [#296](https://github.com/Oszkar/balanze/issues/296)) are implemented. macOS behavior is confirmed; the Windows indicators were legible at the tested scale and mode switching and hiding a provider worked. Other native Windows checks remain in the [checklist](prototypes/tray-indicators-spec.md).
-- **Consistent passive urgency** ([#263](https://github.com/Oszkar/balanze/issues/263)). The presentation decisions are implemented and documented; representative parity coverage remains. Passive indicators are distinct from OS notifications.
+- **Consistent passive urgency** ([#263](https://github.com/Oszkar/balanze/issues/263)). The presentation decisions are implemented and documented, with shared parity scenarios covering the tray, popover, CLI, watch, and statusline. Passive indicators are distinct from OS notifications.
 - **Save Diagnostics...** ([#278](https://github.com/Oszkar/balanze/issues/278)) is implemented: the tray menu writes a local folder of redacted logs and the current snapshot, with a README listing its contents, and reveals it. Nothing is uploaded. CLI access remains open.
 
-Done when remaining Windows native checks and passive-urgency parity coverage pass. Preserve honest missing/stale/error states and deduped repainting.
+Done when the remaining Windows native checks pass. Preserve honest missing/stale/error states and deduped repainting.
 
 OS notifications, broad theming, and multi-environment aggregation are outside this release. The broad presentation refactor in [#232](https://github.com/Oszkar/balanze/issues/232) needs re-audit against shipped fixes; it is not automatically a prerequisite for v0.6.
 
@@ -282,4 +282,4 @@ Explicit Claude file-credential refresh ([#186](https://github.com/Oszkar/balanz
 
 ## Tray presentation settings
 
-The [user guide](src/GUIDE.md#tray-indicators) describes the unreleased controls; the [architecture](ARCHITECTURE.md#tray-presentation-settings) records their behavior and lifecycle, and the [native checklist](prototypes/tray-indicators-spec.md) records remaining validation.
+The [user guide](src/GUIDE.md#tray-indicators) describes the controls; the [architecture](ARCHITECTURE.md#tray-presentation-settings) records their behavior and lifecycle, and the [native checklist](prototypes/tray-indicators-spec.md) records remaining validation.

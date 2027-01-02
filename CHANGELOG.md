@@ -6,20 +6,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.6.0] - Glanceable tray & menu bar - 2027-01-02
+
 ### Added
 
-- Separate Claude and Codex tray fill bars, with an optional combined highest-utilization indicator. macOS uses compact Cla/Cdx labels and optional percentages; Windows uses A/O identities beside the bars. Quota degradation affects the relevant provider without obscuring healthy fallback data.
+- **Separate Claude and Codex tray indicators.** Each provider has its own utilization bar, with an optional combined indicator showing the higher one. macOS uses compact Cla/Cdx labels and optional percentages; Windows uses A/O identities beside the bars. Quota degradation affects the relevant provider without obscuring healthy fallback data.
+- **Choose which quota window the tray tracks.** Highest utilization is the default; 5-hour and weekly are also available. If a provider lacks the selected window, its quota appears unavailable instead of silently switching to another window.
+- **Save Diagnostics... in the tray menu.** It writes a local folder with recent Balanze logs, the current snapshot, and a README, then reveals it. API keys and Bearer tokens are redacted; settings, credentials, and Claude or Codex session files are never included. Nothing is uploaded.
 
 ### Changed
 
+- **The settings panel is simpler.** Tray preferences come first, provider controls are grouped under Usage sources, and the Claude Code status line and OpenAI key controls expand on demand. Closing an unfinished key edit clears the input.
+- **The bundled Claude prices use the 2027-01-02 LiteLLM snapshot.** Opus 5.6, Sonnet 5.6, Fable 5.2, and Mythos 5.2 usage now counts toward the leverage estimate. No existing rates changed.
+- Status line replacement now refuses a `statusLine` entry it does not recognize, instead of overwriting it without a backup.
 - Building Balanze from source now requires Rust 1.100.1 or newer.
-- **The bundled Claude prices use the 2027-01-02 LiteLLM snapshot.** Opus 5.6 and Sonnet 5.6 usage now counts toward the leverage estimate. No existing rates changed.
 
 ### Fixed
 
-- Tray preference changes retain provider polling schedules, retry and credential cooldowns, and incremental file parsing state instead of restarting watchers.
-- A failed main-tray paint no longer blocks independent Codex updates. Switching to a combined indicator retains the extra item until its replacement is ready and removes it on the main thread, preventing a macOS crash.
-- Tray and provider settings controls reconcile with saved settings after errors, including failures after the disk write. A failed reread offers a reload action instead of displaying an unconfirmed preference.
+- **Changing the Claude Code status line preserves its other options.** Settings such as `padding` survive replacement and restoration. If Claude settings change while Balanze is editing them, the detected conflict asks you to retry instead of overwriting the other edit.
+- **Settings from a newer Balanze schema are no longer overwritten.** Updates are refused before the settings file, keychain, or Claude settings change.
+- **Symlinked settings files share one lock with their target.** Concurrent upgraded Balanze processes can no longer overwrite each other's changes through different paths.
+- **Saved settings apply even when crash durability cannot be confirmed.** The desktop app uses the published values and reports the warning.
+- **Invalid text in a Codex session no longer hides valid quota.** Damaged records are skipped individually, and an older session can be used when needed.
+- **An unreadable OpenAI cost store now explains what to do.** The error distinguishes a corrupt file from an unsupported version; the file is preserved and no request is sent.
+- Malformed Claude credentials report the kind of JSON error and its location without showing the contents.
+- Grid quota colors stay tied to the displayed window, and stale Codex quota no longer shows an elapsed-time marker.
+- Settings controls reconcile with saved values after errors, including failures after the disk write. A failed reread offers a reload action instead of displaying an unconfirmed preference.
 
 ## [0.5.4] - Window consistency & maintenance - 2026-10-21
 
@@ -355,7 +367,8 @@ v0.1 - **"Data"**: a complete, honest four-quadrant data layer as a CLI. Distrib
 - Anthropic API $ is an *estimate*, not real spend (official Usage & Cost API is org-admin-gated - Phase-0 NO-GO).
 
 
-[Unreleased]: https://github.com/Oszkar/balanze/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/Oszkar/balanze/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/Oszkar/balanze/compare/v0.5.4...v0.6.0
 [0.5.4]: https://github.com/Oszkar/balanze/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/Oszkar/balanze/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/Oszkar/balanze/compare/v0.5.1...v0.5.2
