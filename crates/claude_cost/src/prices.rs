@@ -74,7 +74,7 @@ pub struct LongPromptPrices {
 /// table, update both the data filename and this line. The build script
 /// validates the filename pattern but cannot rewrite this `include_str!`
 /// because `include_str!` requires a string literal at parse time.
-const BUNDLED_PRICES_JSON: &str = include_str!("../data/litellm-prices-2749119-20261119.json");
+const BUNDLED_PRICES_JSON: &str = include_str!("../data/litellm-prices-7b6f0cf-20270102.json");
 
 /// Load the compile-time-embedded vendored price table.
 ///
@@ -286,12 +286,14 @@ mod tests {
         // USD per million tokens from Anthropic's published pricing, expressed
         // as nano-USD/token. In particular, 5.1 and 5.2 Fable/Mythos cache reads
         // are 0.025x input and
-        // 5.5 Opus/Sonnet cache reads are 0.05x input.
+        // 5.5 and 5.6 Opus/Sonnet cache reads are 0.05x input.
         let table = load_bundled_prices().unwrap();
         for (model, input, output, write, read) in [
             ("claude-opus-5", 5000, 25000, 6250, 500),
             ("claude-opus-5-5", 4000, 20000, 5000, 200),
+            ("claude-opus-5-6", 4000, 20000, 5000, 200),
             ("claude-sonnet-5-5", 2000, 10000, 2500, 100),
+            ("claude-sonnet-5-6", 2000, 10000, 2500, 100),
             ("claude-fable-5", 10000, 50000, 12500, 1000),
             ("claude-mythos-5", 10000, 50000, 12500, 1000),
             ("claude-fable-5-1", 10000, 50000, 12500, 250),

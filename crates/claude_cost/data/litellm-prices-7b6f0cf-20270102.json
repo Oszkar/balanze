@@ -1,13 +1,13 @@
 {
   "_meta": {
     "source": "https://github.com/BerriAI/litellm",
-    "commit": "274911986e64f29c2713b6f1a2ee4f5009546d21",
-    "fetched_at": "2026-11-19",
+    "commit": "7b6f0cff32b67f23665f0afb536bed5df593f505",
+    "fetched_at": "2027-01-02",
     "source_file": "model_prices_and_context_window.json",
     "filter": "bare claude-* keys, anthropic provider only (no slashes or colon variants); non-batch base and above-100k rates",
     "license": "MIT (see LICENSE-LITELLM)",
     "verified_against": "https://platform.claude.com/docs/en/about-claude/pricing",
-    "verification_note": "Current Opus, Sonnet, Fable and Mythos rates checked against Anthropic, including Fable 5.2 and Mythos 5.2 ($8/$40 per MTok, 5-minute cache write $10, cache read $0.20 at 0.025x input; 1-hour write $16 matches the 2x base-input rule; no long-context tier) and Opus 5.5 and Sonnet 5.5 (0.05x cache reads); cache creation uses the 5-minute rate. claude-haiku-5-5 carries its above-100k-prompt-token tier ($0.50/$2.50, cache write $0.625, cache read $0.05 per MTok), checked against Anthropic. Entries upstream has dropped are carried forward unchanged; retained_models records the upstream commit each was last sourced from.",
+    "verification_note": "Every model listed on Anthropic's pricing page was checked on 2027-01-02: base input, 5-minute cache write, 1-hour cache write (2x base input), cache read, and output. This includes Opus 5.6 ($4/$20 per MTok) and Sonnet 5.6 ($2/$10), both with 0.05x cache reads and no long-context tier, and the claude-haiku-5-5 above-100k-prompt-token tier. Models no longer on that page were not rechecked. Entries upstream has dropped are carried forward unchanged; retained_models records the upstream commit each was last sourced from.",
     "retained_models": {
       "claude-3-7-sonnet-20250219": {
         "commit": "c8114ba41ff76365e3fb065dd3c7ca387598fd98",
@@ -294,6 +294,15 @@
     "max_output_tokens": 128000,
     "litellm_provider": "anthropic"
   },
+  "claude-opus-5-6": {
+    "input_cost_per_token": 0.000004,
+    "output_cost_per_token": 0.00002,
+    "cache_creation_input_token_cost": 0.000005,
+    "cache_read_input_token_cost": 2e-7,
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 128000,
+    "litellm_provider": "anthropic"
+  },
   "claude-sonnet-4-20250514": {
     "input_cost_per_token": 0.000003,
     "output_cost_per_token": 0.000015,
@@ -340,6 +349,15 @@
     "litellm_provider": "anthropic"
   },
   "claude-sonnet-5-5": {
+    "input_cost_per_token": 0.000002,
+    "output_cost_per_token": 0.00001,
+    "cache_creation_input_token_cost": 0.0000025,
+    "cache_read_input_token_cost": 1e-7,
+    "max_input_tokens": 1000000,
+    "max_output_tokens": 128000,
+    "litellm_provider": "anthropic"
+  },
+  "claude-sonnet-5-6": {
     "input_cost_per_token": 0.000002,
     "output_cost_per_token": 0.00001,
     "cache_creation_input_token_cost": 0.0000025,
